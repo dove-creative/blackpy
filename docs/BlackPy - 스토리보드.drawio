@@ -1,6 +1,6 @@
 <mxfile host="Electron">
   <diagram name="페이지-1" id="eQHMi5WW3Jx1a4AZzzOK">
-    <mxGraphModel dx="986" dy="718" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="3000" pageHeight="1000" math="0" shadow="0">
+    <mxGraphModel dx="569" dy="414" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="3000" pageHeight="1000" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -17,7 +17,7 @@
           <mxGeometry height="420" width="160" x="1559.34" y="160" as="geometry" />
         </mxCell>
         <mxCell id="6rdRbKHFx0KbhlcGq44E-193" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fontSize=11;" value="" vertex="1">
-          <mxGeometry height="570" width="180" x="560" y="160" as="geometry" />
+          <mxGeometry height="640" width="180" x="560" y="160" as="geometry" />
         </mxCell>
         <mxCell id="6rdRbKHFx0KbhlcGq44E-184" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fontSize=11;" value="" vertex="1">
           <mxGeometry height="660" width="160" x="1319.34" y="160" as="geometry" />
@@ -112,11 +112,11 @@
         <mxCell id="6rdRbKHFx0KbhlcGq44E-59" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="키" vertex="1">
           <mxGeometry height="20" width="160" x="570" y="320" as="geometry" />
         </mxCell>
-        <mxCell id="6rdRbKHFx0KbhlcGq44E-62" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="def 자신_클릭():" vertex="1">
-          <mxGeometry height="20" width="120" x="590" y="440" as="geometry" />
+        <mxCell id="6rdRbKHFx0KbhlcGq44E-62" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="def 자신_우클릭():" vertex="1">
+          <mxGeometry height="20" width="120" x="590" y="480" as="geometry" />
         </mxCell>
         <mxCell id="6rdRbKHFx0KbhlcGq44E-63" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="멈추기" vertex="1">
-          <mxGeometry height="20" width="120" x="590" y="610" as="geometry" />
+          <mxGeometry height="20" width="120" x="590.67" y="650" as="geometry" />
         </mxCell>
         <mxCell id="6rdRbKHFx0KbhlcGq44E-69" parent="1" style="rounded=0;whiteSpace=wrap;html=1;strokeColor=none;fillColor=#E6E6E6;" value="" vertex="1">
           <mxGeometry height="50" width="40" x="760" y="210" as="geometry" />
@@ -569,10 +569,10 @@
           <mxGeometry height="20" width="180" x="1815.9999999999998" y="525" as="geometry" />
         </mxCell>
         <mxCell id="6rdRbKHFx0KbhlcGq44E-371" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="def 자신_클릭_중():" vertex="1">
-          <mxGeometry height="20" width="120" x="590" y="460" as="geometry" />
+          <mxGeometry height="20" width="120" x="590" y="500" as="geometry" />
         </mxCell>
         <mxCell id="6rdRbKHFx0KbhlcGq44E-375" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="def 자신_클릭_끝():" vertex="1">
-          <mxGeometry height="20" width="120" x="590" y="480" as="geometry" />
+          <mxGeometry height="20" width="120" x="590" y="520" as="geometry" />
         </mxCell>
         <mxCell id="6rdRbKHFx0KbhlcGq44E-377" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="def 닿는_중_종료(상대):" vertex="1">
           <mxGeometry height="20" width="180" x="1815.9999999999998" y="545" as="geometry" />
@@ -794,28 +794,28 @@
           <mxGeometry height="20" width="120" x="1339.34" y="680" as="geometry" />
         </mxCell>
         <mxCell id="7RYKOyPu2srD6im2l761-21" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="멈추기()" vertex="1">
-          <mxGeometry height="20" width="120" x="590" y="650" as="geometry" />
+          <mxGeometry height="20" width="120" x="590.67" y="690" as="geometry" />
         </mxCell>
         <mxCell id="7RYKOyPu2srD6im2l761-22" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="모두_멈추기()" vertex="1">
-          <mxGeometry height="20" width="120" x="590" y="670" as="geometry" />
+          <mxGeometry height="20" width="120" x="590.67" y="710" as="geometry" />
         </mxCell>
         <mxCell id="7RYKOyPu2srD6im2l761-23" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="def 멈췄을_때():" vertex="1">
-          <mxGeometry height="20" width="120" x="590" y="690" as="geometry" />
+          <mxGeometry height="20" width="120" x="590.67" y="730" as="geometry" />
         </mxCell>
         <mxCell id="6fFPJYQOIIdXElbChzWZ-6" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="가시성" vertex="1">
-          <mxGeometry height="20" width="120" x="590.0000000000001" y="545" as="geometry" />
+          <mxGeometry height="20" width="120" x="590.6700000000001" y="585" as="geometry" />
         </mxCell>
         <mxCell id="6fFPJYQOIIdXElbChzWZ-7" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="보임 / 숨김 상태" vertex="1">
-          <mxGeometry height="20" width="120" x="590.0000000000001" y="525" as="geometry" />
+          <mxGeometry height="20" width="120" x="590.6700000000001" y="565" as="geometry" />
         </mxCell>
         <mxCell id="6fFPJYQOIIdXElbChzWZ-8" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="방송하기(방송):" vertex="1">
-          <mxGeometry height="20" width="141.34" x="579.33" y="545" as="geometry" />
+          <mxGeometry height="20" width="141.34" x="580" y="585" as="geometry" />
         </mxCell>
         <mxCell id="6fFPJYQOIIdXElbChzWZ-9" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="방송" vertex="1">
-          <mxGeometry height="20" width="141.34" x="579.33" y="525" as="geometry" />
+          <mxGeometry height="20" width="141.34" x="580" y="565" as="geometry" />
         </mxCell>
         <mxCell id="6fFPJYQOIIdXElbChzWZ-10" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="def 방송_받았을_때(방송):" vertex="1">
-          <mxGeometry height="20" width="141.34" x="579.33" y="565" as="geometry" />
+          <mxGeometry height="20" width="141.34" x="580" y="605" as="geometry" />
         </mxCell>
         <mxCell id="6fFPJYQOIIdXElbChzWZ-12" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="삭제하기()" vertex="1">
           <mxGeometry height="20" width="120" x="2378.33" y="330" as="geometry" />
@@ -851,7 +851,7 @@
           <mxGeometry height="20" width="120" x="2378.33" y="255" as="geometry" />
         </mxCell>
         <mxCell id="6fFPJYQOIIdXElbChzWZ-29" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="게임_중" vertex="1">
-          <mxGeometry height="20" width="120" x="590" y="630" as="geometry" />
+          <mxGeometry height="20" width="120" x="590.67" y="670" as="geometry" />
         </mxCell>
         <mxCell id="6fFPJYQOIIdXElbChzWZ-30" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="닿은_색_리스트_가져오기()" vertex="1">
           <mxGeometry height="20" width="180" x="1815.9999999999998" y="565" as="geometry" />
@@ -888,6 +888,12 @@
         </mxCell>
         <mxCell id="6fFPJYQOIIdXElbChzWZ-41" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="색조_정하기(0)" vertex="1">
           <mxGeometry height="20" width="120" x="1339.34" y="575" as="geometry" />
+        </mxCell>
+        <mxCell id="6fFPJYQOIIdXElbChzWZ-42" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="클릭" vertex="1">
+          <mxGeometry height="20" width="120" x="590" y="440" as="geometry" />
+        </mxCell>
+        <mxCell id="6fFPJYQOIIdXElbChzWZ-43" parent="1" style="rounded=0;whiteSpace=wrap;html=1;" value="def 자신_클릭():" vertex="1">
+          <mxGeometry height="20" width="120" x="590" y="460" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
