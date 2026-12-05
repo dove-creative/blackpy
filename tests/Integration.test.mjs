@@ -20,8 +20,8 @@ test("authentication and missing project never create student files", async () =
 test("normal moves finish before the next line and actors move simultaneously", async () => {
     const project = defaultProject();
     for (const actor of project.actors) actor.physics = "없음";
-    await host.write('def 시작():\n    print("CAT_BEGIN")\n    앞으로(100)\n    print("고양이 도착 🐱")\n',
-        'def 시작():\n    print("CAR_BEGIN")\n    앞으로(100)\n    print("자동차 도착")\n', "", project,);
+    await host.write('def 시작했을_때():\n    print("CAT_BEGIN")\n    앞으로(100)\n    print("고양이 도착 🐱")\n',
+        'def 시작했을_때():\n    print("CAR_BEGIN")\n    앞으로(100)\n    print("자동차 도착")\n', "", project,);
     const started = Date.now();
     await host.run();
     await host.done();
@@ -40,9 +40,9 @@ test("normal moves finish before the next line and actors move simultaneously", 
 },);
 
 test("state assignments and helper calls bind to their own actor", async () => {
-    await host.write('def 돌기():\n    방향 += 90\n\ndef 시작():\n    위치 = (12, 25)\n' +
+    await host.write('def 돌기():\n    방향 += 90\n\ndef 시작했을_때():\n    위치 = (12, 25)\n' +
         '    크기 = 2\n    속도 = 2\n    돌기()\n    앞으로(20)\n    말하기("내 말풍선", 시간=None)\n',
-        'def 시작():\n    위치 = (100, -25)\n    말하기("자동차 말풍선", 시간=None)\n',);
+        'def 시작했을_때():\n    위치 = (100, -25)\n    말하기("자동차 말풍선", 시간=None)\n',);
     await host.run();
     await host.done();
     assert.equal(host.state.status, "completed", host.text());
@@ -54,14 +54,14 @@ test("state assignments and helper calls bind to their own actor", async () => {
 },);
 
 test("all scripts and settings stay frozen until restart", async () => {
-    const source = 'def 시작():\n    기다리기(0.5)\n    print("원본 고양이")\n\ndef 자신_클릭():\n    pass\n';
-    await host.write(source, 'def 시작():\n    기다리기(0.5)\n    print("원본 자동차")\n');
+    const source = 'def 시작했을_때():\n    기다리기(0.5)\n    print("원본 고양이")\n\ndef 자신_클릭():\n    pass\n';
+    await host.write(source, 'def 시작했을_때():\n    기다리기(0.5)\n    print("원본 자동차")\n');
     await host.run();
     const run = host.state.runId;
     const replacement = defaultProject();
     replacement.actors[0].x = -250;
-    await host.write('def 시작():\n    print("수정 고양이")\n',
-        'def 시작():\n    print("수정 자동차")\n', "", replacement,);
+    await host.write('def 시작했을_때():\n    print("수정 고양이")\n',
+        'def 시작했을_때():\n    print("수정 자동차")\n', "", replacement,);
     assert.equal((await host.request("/api/project")).body.actors[0].x, -100);
     const snapshot = (await host.request("/api/source?runId=" + run)).body;
     assert.equal(snapshot.sources.length, 3);
@@ -79,7 +79,7 @@ test("all scripts and settings stay frozen until restart", async () => {
 },);
 
 test("errors show the original filename, line and frozen source", async () => {
-    await host.write('def 시작():\n    기다리기(0.4)\n    raise ValueError("원본 오류")\n');
+    await host.write('def 시작했을_때():\n    기다리기(0.4)\n    raise ValueError("원본 오류")\n');
     await host.run();
     await writeFile(path.join(host.workspace, "고양이.py"), 'print("수정 파일")\n');
     await host.done();
@@ -87,7 +87,7 @@ test("errors show the original filename, line and frozen source", async () => {
     assert.match(host.text(), /고양이\.py.*line 3/s);
     assert.match(host.text(), /raise ValueError\("원본 오류"\)/);
     assert.doesNotMatch(host.text(), /수정 파일/);
-    await host.write('def 시작()\n    pass\n');
+    await host.write('def 시작했을_때()\n    pass\n');
     await host.run();
     await host.done();
     assert.equal(host.state.status, "error");
@@ -95,8 +95,8 @@ test("errors show the original filename, line and frozen source", async () => {
 },);
 
 test("tight loops yield to other actors and remain stoppable", async () => {
-    await host.write('def 시작():\n    while True:\n        pass\n',
-        'def 시작():\n    앞으로(20)\n    print("다른 실행도 진행")\n',);
+    await host.write('def 시작했을_때():\n    while True:\n        pass\n',
+        'def 시작했을_때():\n    앞으로(20)\n    print("다른 실행도 진행")\n',);
     await host.run();
     await host.wait(() => host.text().includes("다른 실행도 진행"), "cooperative loop");
     assert.equal((await host.request("/api/run")).status, 409);
@@ -152,7 +152,7 @@ test("the stage page links its own BlackPy tab icon", async () => {
 },);
 
 test("last browser disconnect stops execution and reconnect retains the scene", async () => {
-    await host.write('def 시작():\n    위치 = (70, 20)\n    print("연결 확인")\n\ndef 자신_클릭():\n    pass\n');
+    await host.write('def 시작했을_때():\n    위치 = (70, 20)\n    print("연결 확인")\n\ndef 자신_클릭():\n    pass\n');
     await host.run();
     await host.wait(() => host.text().includes("연결 확인"), "disconnect preparation");
     const extra = await host.connect();
@@ -168,12 +168,12 @@ test("last browser disconnect stops execution and reconnect retains the scene", 
 },);
 
 test("nonfinite state fails with a student error and output remains bounded", async () => {
-    await host.write('def 시작():\n    속도 = float("nan")\n');
+    await host.write('def 시작했을_때():\n    속도 = float("nan")\n');
     await host.run();
     await host.done();
     assert.equal(host.state.status, "error");
     assert.match(host.text(), /속도|숫자|유한/);
-    await host.write('import sys\ndef 시작():\n    for i in range(1200):\n' +
+    await host.write('import sys\ndef 시작했을_때():\n    for i in range(1200):\n' +
         '        print("OUT", i)\n        print("ERR", i, file=sys.stderr)\n' +
         '    print("STDOUT_DONE")\n    print("STDERR_DONE", file=sys.stderr)\n',);
     await host.run();
@@ -185,7 +185,7 @@ test("nonfinite state fails with a student error and output remains bounded", as
 },);
 
 test("stopping the run also terminates Python child processes", async () => {
-    await host.write('import subprocess\nimport sys\ndef 시작():\n' +
+    await host.write('import subprocess\nimport sys\ndef 시작했을_때():\n' +
         '    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])\n' +
         '    print("CHILD_PID", child.pid)\n    while True:\n        기다리기(1)\n',);
     await host.run();

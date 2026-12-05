@@ -46,6 +46,7 @@ class MotionTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(self.actor.position[0], 150)
 
     async def test_absolute_position_retains_remaining_motion(self):
+        self.actor.set_physics("없음")
         task = asyncio.create_task(self.actor.forward(100))
         await settle()
         await tick(self.runtime, 0.25)

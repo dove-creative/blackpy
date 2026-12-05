@@ -1,5 +1,6 @@
-"""모양과 바라보는 방향을 함께 뒤집는 동작을 검증합니다."""
+"""무대 축 반사와 그림·방향·진행 중 이동의 분리를 검증합니다."""
 
+import math
 import unittest
 
 from test_runtime_support import make_runtime, settle, tick
@@ -28,7 +29,7 @@ class FlipTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(actor.snapshot()["flipVertical"], mirrored)
 
     async def test_turn_after_look_rotates_the_whole_pose(self):
-        runtime = await self.prepare('def 시작():\n    바라보기(180)\n    오른쪽_돌기(180)\n')
+        runtime = await self.prepare('def 시작했을_때():\n    바라보기(180)\n    오른쪽_돌기(180)\n')
         runtime.start()
         await settle()
         await tick(runtime, 1)
@@ -104,18 +105,19 @@ class FlipTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(moved[name], physics[name], name)
         self.assertEqual(moved["heading"], 180)
 
-    async def test_remote_flip_sends_the_new_heading(self):
+    async def test_remote_flip_sends_one_reflection_command(self):
         runtime = await self.prepare()
         runtime.remote_exchange = object()
         actor = runtime.actors[0]
         actor._physics_commands = []
         actor.flip("가로")
         self.assertEqual([(command["kind"], command["x"]) for command in actor._physics_commands],
-                         [("heading", 180)],)
+                         [("flip", 1)],)
+        self.assertEqual(actor._physics_commands[0]["mode"], "가로")
 
     async def test_student_commands_flip_then_move_forward_to_return(self):
         runtime = await self.prepare(
-            'def 시작():\n'
+            'def 시작했을_때():\n'
             '    앞으로(100)\n'
             '    뒤집기("가로")\n'
             '    앞으로(100)\n'
@@ -142,8 +144,8 @@ class FlipTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_background_ignores_invalid_axis_and_new_run_resets_flips(self):
         first = await self.prepare(
-            'def 시작():\n    뒤집기("가로")\n',
-            background_source='def 시작():\n    뒤집기(None)\n    말하기("계속해요", 시간=None)\n',
+            'def 시작했을_때():\n    뒤집기("가로")\n',
+            background_source='def 시작했을_때():\n    뒤집기(None)\n    말하기("계속해요", 시간=None)\n',
         )
         first.start()
         await settle()
@@ -155,3 +157,106 @@ class FlipTests(unittest.IsolatedAsyncioTestCase):
         second = await self.prepare()
         self.assertFalse(second.actors[0].snapshot()["flipVertical"])
         self.assertEqual(second.actors[0].heading, 0)
+
+    async def test_appearance_only_reflects_world_drawing_without_changing_heading(self):
+        runtime = await self.prepare()
+        actor = runtime.actors[0]
+        actor.look(35)
+        actor.position = (10, 20)
+
+        def direction(sprite, x, y):
+            if sprite["flipVertical"]:
+                y = -y
+            angle = math.radians(sprite["heading"] + sprite["drawingHeadingOffset"])
+            return x * math.cos(angle) - y * math.sin(angle), x * math.sin(angle) + y * math.cos(angle)
+
+        original = actor.snapshot()
+        actor.flip("가로", 옵션="모양만")
+        mirrored = actor.snapshot()
+        self.assertEqual(actor.heading, 35)
+        self.assertEqual(actor.position, (10, 20))
+        for point in ((1, 0), (0, 1), (-2, 3)):
+            before, after = direction(original, *point), direction(mirrored, *point)
+            self.assertAlmostEqual(after[0], -before[0])
+            self.assertAlmostEqual(after[1], before[1])
+        actor.flip("가로", "모양만")
+        self.assertEqual(actor.snapshot(), original)
+        actor.flip("세로", "모양만")
+        for point in ((1, 0), (0, 1)):
+            before, after = direction(original, *point), direction(actor.snapshot(), *point)
+            self.assertAlmostEqual(after[0], before[0])
+            self.assertAlmostEqual(after[1], -before[1])
+
+    async def test_appearance_only_preserves_pending_finite_motion(self):
+        runtime = await self.prepare('def 시작했을_때():\n    앞으로(100)\n')
+        runtime.start()
+        await settle()
+        await tick(runtime, 0.25)
+        actor = runtime.actors[0]
+        actor.flip("가로", "모양만")
+        await tick(runtime, 0.25)
+        self.assertEqual(actor.position, (100, 0))
+        self.assertEqual(actor.heading, 0)
+        self.assertEqual(actor.snapshot()["drawingHeadingOffset"], 180)
+
+    async def test_physical_flip_reflects_remaining_motion_and_turn(self):
+        runtime = await self.prepare(
+            'def 시작했을_때():\n    앞으로(100)\n'
+            'def 키_누름(키):\n    왼쪽으로돌기(90)\n',
+        )
+        runtime.start()
+        await tick(runtime, 0, [{"kind": "keydown", "key": "a"}])
+        await tick(runtime, 0.25)
+        actor = runtime.actors[0]
+        self.assertEqual(actor.position, (50, 0))
+        self.assertEqual(actor.heading, 45)
+        actor.flip("가로")
+        await tick(runtime, 0.25)
+        self.assertAlmostEqual(actor.position[0], 0)
+        self.assertAlmostEqual(actor.heading, 90)
+
+    async def test_physical_flip_updates_a_waiting_continuous_context_before_resuming(self):
+        runtime = await self.prepare(
+            'def 키_누름_중(키):\n    바라보기(30)\n    앞으로(1)\n'
+            '    기다리기(1)\n    앞으로(1)\n',
+        )
+        runtime.remote_exchange = object()
+        runtime.held_keys = {"a"}
+        runtime.keyboard_generation = 1
+        actor = runtime.actors[0]
+        runtime.dispatch(actor, "키_누름_중", (["a"],), 0.1)
+        await settle()
+        before_x = runtime.active_movements[0]["x"]
+        actor.flip("가로")
+        self.assertAlmostEqual(runtime.active_movements[0]["x"], -before_x)
+        for _, future in list(runtime.timers):
+            future.set_result(None)
+        await settle()
+        rates = [command for command in actor._physics_commands if command["kind"] == "rate"]
+        self.assertAlmostEqual(rates[-1]["x"], -2 * before_x)
+        self.assertAlmostEqual(rates[-1]["y"], 200)
+        self.assertFalse(runtime.active_movements)
+
+    async def test_invalid_options_are_atomic_and_shape_only_queues_no_heading_change(self):
+        runtime = await self.prepare()
+        actor = runtime.actors[0]
+        original = actor.snapshot()
+        for value in (None, True, 1, "", "모양", "물리 "):
+            with self.assertRaises((TypeError, ValueError)):
+                actor.flip("가로", value)
+        self.assertEqual(actor.snapshot(), original)
+        actor._physics_commands.clear()
+        actor.flip("가로", "모양만")
+        self.assertEqual([(command["kind"], command["x"]) for command in actor._physics_commands],
+                         [("flip", 0)])
+
+    async def test_clone_and_stamp_preserve_appearance_offset(self):
+        runtime = await self.prepare()
+        actor = runtime.actors[0]
+        actor.look(30)
+        actor.flip("가로", "모양만")
+        clone = actor.clone()._object
+        actor.stamp()
+        self.assertEqual(clone.snapshot()["drawingHeadingOffset"], 120)
+        self.assertEqual(runtime.stamps[0]["drawingHeadingOffset"], 120)
+        self.assertEqual((actor.heading, clone.heading), (30, 30))

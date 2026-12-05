@@ -9,7 +9,7 @@ from test_runtime_support import make_runtime, settle, tick
 
 class PhysicsBridgeTests(unittest.IsolatedAsyncioTestCase):
     async def test_trigger_keyword_default_and_validation(self):
-        runtime = await self.prepare('def 시작():\n    물리_설정("충돌만", 트리거=True)\n')
+        runtime = await self.prepare('def 시작했을_때():\n    물리_설정("충돌만", 트리거=True)\n')
         runtime.start()
         await settle()
         actor = runtime.actors[0]
@@ -50,7 +50,7 @@ class PhysicsBridgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_impulse_and_stop_order_and_mode_names_compile(self):
         runtime = await self.prepare(
-            'def 시작():\n    물리_설정("물리")\n    무게_설정(10)\n'
+            'def 시작했을_때():\n    물리_설정("물리")\n    무게_설정(10)\n'
             '    힘_작용(90, 10)\n    정지()\n'
             '    말하기(str((물리, 무게, 닿은_객체_리스트)))\n',
         )
@@ -66,7 +66,7 @@ class PhysicsBridgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_gravity_is_an_actor_state_with_ordered_changes(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 시작():\n    중력_설정(0.5)\n    기록.append(중력)\n    중력 = 0\n',
+            '기록 = []\ndef 시작했을_때():\n    중력_설정(0.5)\n    기록.append(중력)\n    중력 = 0\n',
             other_source="",
         )
         actor, other = runtime.actors
@@ -119,11 +119,11 @@ class PhysicsBridgeTests(unittest.IsolatedAsyncioTestCase):
         car.set_physics("없음")
         await tick(runtime)
         self.assertEqual(cat.touching_names, [])
-        self.assertEqual(cat.namespace["기록"], [["자동차"]])
+        self.assertEqual(cat.namespace["기록"], ["자동차"])
 
     async def test_motion_completion_reads_resolved_position(self):
         runtime = await self.prepare(
-            '물리_설정("물리")\n결과 = []\ndef 시작():\n'
+            '물리_설정("물리")\n결과 = []\ndef 시작했을_때():\n'
             '    앞으로(100)\n    결과.append(위치)\n',
         )
 

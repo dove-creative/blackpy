@@ -8,31 +8,52 @@ import inspect
 import io
 import json
 import linecache
+import math
 import os
 from pathlib import Path
 import time
 import tokenize
+import types
 import unicodedata
 from urllib.parse import urlencode, urlsplit
 
-from blackpy import EXECUTION, MOVEMENT, ScriptObject, number
+from blackpy import (
+    CURRENT_OBJECT, EXECUTION, LIFECYCLE_HANDLER, MOVEMENT, STOP_HANDLER, WALL_NAMES,
+    ScriptObject, number,
+)
 from _blackpy_compiler import compile_script
 
 
 EVENT_ARGUMENTS = {
-    "시작": 0,
+    "시작했을_때": 0, "업데이트될_때": 0, "멈췄을_때": 0,
+    "활성화됐을_때": 0, "비활성화됐을_때": 0, "삭제됐을_때": 0,
+    "방송_받았을_때": 1,
     "키_누름": 1, "키_누름_중": 1, "키_누름_끝": 1,
-    "자신_클릭": 0, "자신_클릭_중": 0, "자신_클릭_끝": 0,
+    "자신_클릭": 0, "자신_클릭_중": 0, "자신_클릭_끝": 0, "자신_우클릭": 0,
     "닿았을_때": 1, "닿는_중": 1, "닿는_중_종료": 1,
 }
-CONTINUOUS_EVENTS = {"키_누름_중", "자신_클릭_중", "닿는_중"}
+CONTINUOUS_EVENTS = {"키_누름_중", "자신_클릭_중", "닿는_중", "업데이트될_때"}
 CONTACT_EVENTS = {"닿았을_때", "닿는_중", "닿는_중_종료"}
-RENAMED_EVENTS = {"키_클릭": "키_누름", "키_클릭_중": "키_누름_중", "키_클릭_끝": "키_누름_끝"}
+LIFETIME_EVENTS = {"시작했을_때", "활성화됐을_때", "비활성화됐을_때", "삭제됐을_때", "멈췄을_때"}
+RENAMED_EVENTS = {"시작": "시작했을_때", "키_클릭": "키_누름",
+                  "키_클릭_중": "키_누름_중", "키_클릭_끝": "키_누름_끝"}
 
 
 async def invoke(function, *args, **kwargs):
+    obj = CURRENT_OBJECT.get()
+    if not script_allowed(obj):
+        raise asyncio.CancelledError()
     result = function(*args, **kwargs)
-    return await result if inspect.isawaitable(result) else result
+    result = await result if inspect.isawaitable(result) else result
+    if not script_allowed(obj):
+        raise asyncio.CancelledError()
+    return result
+
+
+def script_allowed(obj):
+    return (obj is None or (not obj.deleted and (
+        obj.available or STOP_HANDLER.get() or LIFECYCLE_HANDLER.get() is obj
+    )))
 
 
 class SharedVariables(dict):
@@ -70,23 +91,34 @@ class ObjectReference:
     def __init__(self, obj):
         self._object = obj
 
+    @property
+    def 활성화_상태(self):
+        return self._object.active
+
+    @property
+    def 게임_중(self):
+        return self._object.game_running
+
+    async def 활성화_설정하기(self, value):
+        await self._object.set_active(value)
+
+    def 복제하기(self):
+        return self._object.clone()
+
+    async def 삭제하기(self):
+        await self._object.delete()
+
     def __getattr__(self, name):
         obj = self._object
+        if obj.deleted:
+            raise ReferenceError("이미 삭제된 객체예요.")
         function = obj.namespace.get(name)
         if (name.startswith("_") or not inspect.isfunction(function)
                 or function.__globals__ is not obj.namespace):
             raise AttributeError(f"'{obj.name}' 객체에 '{name}' 함수가 없어요.")
 
         async def call(*args, **kwargs):
-            # A target action uses ordinary movement/speech, even when its caller
-            # is a held event. Never apply the caller's movement to the target.
-            context = EXECUTION.set((False, 0.0))
-            movement_token = MOVEMENT.set(None)
-            try:
-                return await invoke(function, *args, **kwargs)
-            finally:
-                MOVEMENT.reset(movement_token)
-                EXECUTION.reset(context)
+            return await obj.runtime.call_object(obj, function, args, kwargs)
 
         return call
 
@@ -101,6 +133,8 @@ class ProjectRuntime:
         self.remote_exchange = None
         self.background_kind = "plain"
         self.message = ""
+        self.stamps = []
+        self.mouse_position = (0.0, 0.0)
         self.objects = []
         self.shared_variables = SharedVariables()
         specifications = [self.project["background"], *self.project.get("actors", [])]
@@ -115,14 +149,25 @@ class ProjectRuntime:
         self.object_references = {obj.id: ObjectReference(obj) for obj in self.objects}
         if len(self.by_name) != len(self.objects):
             raise ValueError("캐릭터 이름은 서로 다르게 정해 주세요.")
+        if "마우스" in self.by_name:
+            raise ValueError("마우스는 위치 조회에 사용하는 이름이므로 캐릭터 이름으로 사용할 수 없어요.")
+        if self.by_name.keys() & WALL_NAMES.values():
+            raise ValueError("왼쪽_벽, 오른쪽_벽, 위쪽_벽, 아래쪽_벽은 벽 접촉에 사용하는 이름이에요.")
         self.held_keys = set()
         self.pointer_target = None
         self.event_keys = set()
         self.event_pointer_target = None
+        self.event_right_pointer_target = None
         self.contacts = {actor.id: set() for actor in self.actors}
         self.tasks = set()
+        self.task_owners = {}
+        self.cancelled_tasks = set()
+        self.stop_tasks = set()
+        self.stop_deadlines = {}
+        self.pending_stops = []
         self.guards = set()
         self.motions = []
+        self.active_movements = []
         self.timers = []
         self.elapsed = 0.0
         self.error = None
@@ -134,6 +179,11 @@ class ProjectRuntime:
         self.keyboard_generation = 0
         self.pointer_generation = 0
         self.contact_generations = {actor.id: 0 for actor in self.actors}
+        self.update_generations = {obj.id: 0 for obj in self.objects}
+        self.update_rates = {}
+        self.query_generations = {obj.id: 0 for obj in self.objects}
+        self.pending_queries = {}
+        self.query_sequence = 0
         self.input_generation = 0
         self.rate_revision = 0
         self.motion_sequence = 0
@@ -141,9 +191,15 @@ class ProjectRuntime:
         self.completed_ack = []
         self.contact_ack = 0
         self.remote_tick = -1
+        self.clone_sequence = 0
+        self.lifecycle_tasks = set()
+        self.transition_queues = {}
+        self.transition_workers = {}
+        self.retired_names = {}
 
     async def checkpoint(self):
-        if self.stopped:
+        obj = CURRENT_OBJECT.get()
+        if self.stopped or not script_allowed(obj):
             raise asyncio.CancelledError()
         await asyncio.sleep(0)
 
@@ -195,7 +251,9 @@ class ProjectRuntime:
             for old, new in RENAMED_EVENTS.items():
                 function = namespace.get(old)
                 if inspect.iscoroutinefunction(function):
-                    argument = "누른_키들" if new == "키_누름_중" else "누른_키"
+                    argument = "" if new == "시작했을_때" else (
+                        "누른_키들" if new == "키_누름_중" else "누른_키"
+                    )
                     line = function.__code__.co_firstlineno
                     raise SyntaxError(
                         f"{old} 이벤트의 이름이 {new}(으)로 바뀌었어요. def {new}({argument}):로 고쳐 주세요.",
@@ -222,13 +280,283 @@ class ProjectRuntime:
         self.initialized = True
 
     def start(self):
-        for obj in self.objects:
-            self.dispatch(obj, "시작")
+        for obj in list(self.objects):
+            self.begin_activation(obj)
+
+    def begin_activation(self, obj):
+        if not obj.available:
+            return
+        if not obj.has_started:
+            obj.has_started = True
+            self.dispatch(obj, "시작했을_때", queued=True)
+        self.dispatch(obj, "활성화됐을_때", queued=True)
 
     @property
     def persistent(self):
-        return (any(name != "시작" for obj in self.objects for name in obj.handlers)
-                or any(actor.physics == "물리" for actor in self.actors))
+        return (any(name not in LIFETIME_EVENTS
+                    for obj in self.objects if obj.available for name in obj.handlers)
+                or any(actor.available and actor.physics == "물리" for actor in self.actors))
+
+    def require_running(self):
+        if not self.initialized:
+            raise RuntimeError("객체와 방송 명령은 시작 또는 이벤트 함수 안에서 사용해 주세요.")
+
+    def broadcast(self, message):
+        self.require_running()
+        if (not isinstance(message, str) or not message.strip()
+                or len(message.encode("utf-16-le", errors="surrogatepass")) > 160):
+            raise ValueError("방송에는 1~80자의 비어 있지 않은 문자열을 넣어 주세요.")
+        recipients = [obj for obj in self.objects
+                      if obj.available and "방송_받았을_때" in obj.handlers]
+        if len(self.tasks) + len(recipients) > self.maximum_calls:
+            raise RuntimeError("동시에 실행하는 방송 함수가 너무 많아요.")
+        for obj in recipients:
+            self.dispatch(obj, "방송_받았을_때", (message,), queued=True)
+
+    def clone(self, source):
+        self.require_running()
+        if source.deleted or source.deleting:
+            raise ReferenceError("이미 삭제된 객체는 복제할 수 없어요.")
+        if len(self.actors) >= 64:
+            raise RuntimeError("캐릭터는 복제한 객체를 포함하여 64개까지 만들 수 있어요.")
+        self.clone_sequence += 1
+        suffix = self.clone_sequence
+        name = f"{source.name[:30]} (복제{suffix})"
+        while name in self.by_name:
+            suffix += 1
+            name = f"{source.name[:30]} (복제{suffix})"
+        specification = {
+            "name": name, "file": source.filename, "kind": source.kind,
+            "costumes": [source.costumes[source.costume_index]],
+            "x": source._position[0], "y": source._position[1],
+            "heading": source._heading, "speed": source._speed, "scale": source._scale,
+            "visible": source._visible, "active": True, "physics": source._physics,
+            "mass": source._mass, "gravity": source._gravity, "trigger": source._trigger,
+        }
+        script_type = type(f"Script_clone_{self.clone_sequence}", (ScriptObject,), {})
+        obj = script_type(self, specification, self.clone_sequence)
+        obj.id = f"clone-{self.clone_sequence}"
+        obj.costumes = [costume.copy() for costume in source.costumes]
+        obj.costume_index, obj.kind, obj.image = source.costume_index, source.kind, source.image
+        obj._mirrored = source._mirrored
+        obj._drawing_heading_offset = source._drawing_heading_offset
+        obj._physics_commands.clear()
+        obj._physics_baseline = obj.physics_snapshot()
+        namespace = ScriptNamespace(self.shared_variables, dict(source.namespace))
+        namespace.update(obj.commands())
+        namespace.update({
+            "__name__": f"__blackpy_script_{obj.id}__", "__blackpy_actor__": obj,
+            "input": partial(self.read_input, obj),
+        })
+        # Rebind code without replaying module assignments, imports or decorators.
+        functions = {}
+        for name, value in source.namespace.items():
+            if not inspect.isfunction(value) or value.__globals__ is not source.namespace:
+                continue
+            if value not in functions:
+                function = types.FunctionType(value.__code__, namespace, value.__name__,
+                                              value.__defaults__, value.__closure__)
+                function.__kwdefaults__ = value.__kwdefaults__
+                function.__annotations__ = value.__annotations__.copy()
+                function.__dict__.update(value.__dict__)
+                functions[value] = function
+            namespace[name] = functions[value]
+        obj.namespace = namespace
+        obj.handlers = {name: functions[function] for name, function in source.handlers.items()}
+        for name, function in obj.handlers.items():
+            setattr(script_type, name, staticmethod(function))
+        self.objects.append(obj)
+        self.actors.append(obj)
+        self.by_name[obj.name] = obj
+        reference = ObjectReference(obj)
+        self.object_references[obj.id] = reference
+        self.contacts[obj.id] = set()
+        self.contact_generations[obj.id] = 0
+        self.begin_activation(obj)
+        return reference
+
+    async def set_active(self, obj, value):
+        self.require_running()
+        if not isinstance(value, bool):
+            raise TypeError("활성화 상태에는 True 또는 False를 넣어 주세요.")
+        if obj.deleted or obj.deleting or obj.stopped:
+            return
+        await self.transition(obj, "enable" if value else "disable")
+
+    async def delete(self, obj):
+        self.require_running()
+        if obj.deleted or obj.deleting:
+            return
+        obj.deleting = True
+        await self.transition(obj, "delete")
+
+    async def transition(self, obj, action):
+        future = asyncio.get_running_loop().create_future()
+        # A caller can be cancelled by its own disable/delete request.
+        future.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+        self.transition_queues.setdefault(obj.id, []).append((action, future))
+        if obj.id not in self.transition_workers:
+            worker = asyncio.create_task(self.run_transitions(obj))
+            self.transition_workers[obj.id] = worker
+            self.lifecycle_tasks.add(worker)
+            self.tasks.add(worker)
+            self.task_owners[worker] = obj
+            worker.add_done_callback(lambda done: self.finish(done, None))
+        if LIFECYCLE_HANDLER.get() is not obj:
+            await asyncio.shield(future)
+
+    async def run_transitions(self, obj):
+        queue = self.transition_queues[obj.id]
+        current = None
+        try:
+            while queue:
+                action, current = queue.pop(0)
+                if not obj.deleted:
+                    if action == "enable":
+                        if not obj._active and not obj.stopped and not obj.deleting:
+                            obj._active = True
+                            obj.queue_physics("active", 1)
+                            self.begin_activation(obj)
+                    elif action == "disable":
+                        await self.deactivate(obj)
+                    else:
+                        try:
+                            await self.deactivate(obj)
+                            await self.cleanup_handler(obj, "삭제됐을_때")
+                        finally:
+                            self.remove_object(obj)
+                if not current.done():
+                    current.set_result(None)
+                current = None
+        except BaseException as error:
+            if current is not None and not current.done():
+                if isinstance(error, asyncio.CancelledError):
+                    current.cancel()
+                else:
+                    current.set_exception(error)
+            raise
+        finally:
+            for _, future in queue:
+                future.cancel()
+            self.transition_queues.pop(obj.id, None)
+            self.transition_workers.pop(obj.id, None)
+
+    async def deactivate(self, obj):
+        if not obj._active:
+            return
+        obj._active = False
+        obj.queue_physics("active", 0)
+        self.cancel_object_actions(obj)
+        await self.cleanup_handler(obj, "비활성화됐을_때")
+
+    async def cleanup_handler(self, obj, event):
+        task = self.dispatch(obj, event, queued=True, cleanup=True)
+        if task is None:
+            return
+        try:
+            await asyncio.wait_for(task, timeout=2.0)
+        except asyncio.TimeoutError:
+            print(f"{obj.name}: {event} 정리를 2초 안에 마치지 못해 끝냈어요.", flush=True)
+
+    def cancel_object_actions(self, obj):
+        self.invalidate_updates_and_queries(obj)
+        for task, owner in list(self.task_owners.items()):
+            if owner is obj and task not in self.lifecycle_tasks and task not in self.stop_tasks:
+                self.cancelled_tasks.add(task)
+                task.cancel()
+        self.motions[:] = [motion for motion in self.motions if motion["actor"] is not obj]
+        for request in list(self.input_requests):
+            if request["owner"] is obj:
+                request["future"].cancel()
+                self.input_requests.remove(request)
+        for attribute in ("pointer_target", "event_pointer_target", "event_right_pointer_target"):
+            if getattr(self, attribute) is obj:
+                setattr(self, attribute, None)
+        obj._speech_deadline = None
+        obj._speech_hold = None
+        obj.set_speech("")
+
+    def invalidate_updates_and_queries(self, obj):
+        self.update_generations[obj.id] = self.update_generations.get(obj.id, 0) + 1
+        self.update_rates.pop(obj.id, None)
+        self.query_generations[obj.id] = self.query_generations.get(obj.id, 0) + 1
+        for identity, query in list(self.pending_queries.items()):
+            if query["actor"] is obj:
+                query["future"].cancel()
+                self.pending_queries.pop(identity, None)
+
+    def remove_object(self, obj):
+        self.cancel_object_actions(obj)
+        # A deleted object cannot retain a concurrent stop cleanup task.
+        for task, owner in list(self.task_owners.items()):
+            if owner is obj and task in self.stop_tasks:
+                self.cancelled_tasks.add(task)
+                task.cancel()
+        self.retired_names[obj.id] = obj.name
+        obj._active = False
+        obj.deleted = True
+        obj._physics_commands.clear()
+        if obj in self.objects:
+            self.objects.remove(obj)
+            self.actors.remove(obj)
+        self.by_name.pop(obj.name, None)
+        self.object_references.pop(obj.id, None)
+        self.contacts.pop(obj.id, None)
+        self.contact_generations.pop(obj.id, None)
+        self.update_generations.pop(obj.id, None)
+        self.query_generations.pop(obj.id, None)
+        self.stop_deadlines.pop(obj.id, None)
+        self.pending_stops[:] = [target for target in self.pending_stops if target is not obj]
+
+    def request_stop(self, obj=None):
+        if not self.initialized:
+            raise RuntimeError("멈추기는 시작 또는 이벤트 함수 안에서 사용해 주세요.")
+        current = asyncio.current_task()
+        targets = self.objects if obj is None else [obj]
+        for target in targets:
+            if target.stopped or target.deleted or target.deleting:
+                continue
+            target.stopped = True
+            self.invalidate_updates_and_queries(target)
+            target._speech_hold = None
+            target._speech_deadline = None
+            if not target.is_background:
+                target.queue_physics("halt")
+            for task, owner in list(self.task_owners.items()):
+                if (owner is target and task is not current and task not in self.stop_tasks
+                        and task not in self.lifecycle_tasks):
+                    self.cancelled_tasks.add(task)
+                    task.cancel()
+            self.motions[:] = [motion for motion in self.motions if motion["actor"] is not target]
+            if self.remote_exchange is None:
+                self.begin_stop_handler(target)
+            else:
+                # Freeze the independent simulation before user cleanup can run.
+                self.pending_stops.append(target)
+
+    def begin_stop_handler(self, obj):
+        if obj.deleted or obj.deleting:
+            return
+        self.stop_deadlines[obj.id] = time.perf_counter() + 2.0
+        self.dispatch(obj, "멈췄을_때")
+
+    def expire_stop_handlers(self):
+        now = time.perf_counter()
+        for task in list(self.stop_tasks):
+            obj = self.task_owners.get(task)
+            if (obj is not None and now >= self.stop_deadlines.get(obj.id, float("inf"))
+                    and not task.done()):
+                self.cancelled_tasks.add(task)
+                task.cancel()
+                print(f"{obj.name}: 멈췄을_때 정리를 2초 안에 마치지 못해 끝냈어요.", flush=True)
+
+    def finish_if_idle(self):
+        if self.persistent or self.tasks or self.speech_pending or self.pending_stops:
+            return False
+        if all(obj.stopped for obj in self.objects):
+            return True
+        self.request_stop()
+        return not self.tasks and not self.pending_stops
 
     @property
     def speech_pending(self):
@@ -243,6 +571,8 @@ class ProjectRuntime:
             return self.movement_active(movement)
         if source == "pointer":
             return self.pointer_target is actor
+        if source == "update":
+            return actor.available and not self.stopped
         return bool(self.contacts.get(actor.id))
 
     def expire_speech(self):
@@ -253,17 +583,19 @@ class ProjectRuntime:
             elif obj._speech_deadline is not None and self.elapsed + 1e-12 >= obj._speech_deadline:
                 obj.set_speech("")
 
-    def dispatch(self, obj, event, args=(), delta_time=0.0, queued=False):
+    def dispatch(self, obj, event, args=(), delta_time=0.0, queued=False, cleanup=False):
         function = obj.handlers.get(event)
-        if function is None or self.stopped:
+        stopping = event == "멈췄을_때"
+        if (function is None or self.stopped or obj.deleted
+                or (not obj.available and not stopping and not cleanup)):
             return None
         continuous = event in CONTINUOUS_EVENTS
         detail = args[0] if event in ("키_누름", "키_누름_끝") else None
         guard = (obj.id, event, detail)
-        guarded = not continuous and not queued
+        guarded = event == "업데이트될_때" or (not continuous and not queued)
         if guarded and guard in self.guards:
             return None
-        if len(self.tasks) >= self.maximum_calls:
+        if not stopping and not cleanup and len(self.tasks) >= self.maximum_calls:
             raise RuntimeError(
                 f"동시에 실행하는 함수가 {self.maximum_calls}개를 넘었어요. "
                 "'중' 함수의 긴 기다리기나 반복을 확인해 주세요.",
@@ -271,29 +603,86 @@ class ProjectRuntime:
         if guarded:
             self.guards.add(guard)
         movement = self.movement_context(obj, event, args) if continuous else None
-        task = asyncio.create_task(self.execute(function, args, continuous, delta_time, movement))
+        task = asyncio.create_task(self.execute(function, args, continuous, delta_time, movement,
+                                                obj=obj, stopping=stopping, cleanup=cleanup))
         self.tasks.add(task)
+        self.task_owners[task] = obj
+        if stopping:
+            self.stop_tasks.add(task)
+        if cleanup:
+            self.lifecycle_tasks.add(task)
         task.add_done_callback(lambda done: self.finish(done, guard if guarded else None))
         return task
 
-    async def execute(self, function, args, continuous, delta_time, movement=None):
+    async def execute(self, function, args, continuous, delta_time, movement=None,
+                      *, obj=None, stopping=False, cleanup=False, kwargs=None):
         context = EXECUTION.set((continuous, delta_time))
         movement_token = MOVEMENT.set(movement)
+        object_token = CURRENT_OBJECT.set(obj)
+        stop_token = STOP_HANDLER.set(stopping)
+        lifecycle_token = LIFECYCLE_HANDLER.set(obj if cleanup else None)
+        if movement is not None:
+            self.active_movements.append(movement)
+        completed = False
         try:
-            if movement is not None and self.remote_exchange is not None:
+            if not script_allowed(obj):
+                return
+            if (movement is not None and movement["source"] != "update"
+                    and self.remote_exchange is not None):
                 self.send_rate(movement)
-            await function(*args)
+            result = await function(*args, **(kwargs or {}))
+            completed = True
+            return result
         except SystemExit as error:
             if error.code in (None, 0):
                 self.stopped = True
             else:
                 raise RuntimeError(f"코드가 종료 값 {error.code}로 끝났어요.") from error
         finally:
+            if movement is not None:
+                if movement["source"] == "update":
+                    # Keep the previous rate across a slow query or callback. An
+                    # omitted movement in the completed callback releases it.
+                    if not completed or not movement.get("changed", False):
+                        movement.update(x=0.0, y=0.0, rotation=0.0, forward=0.0)
+                        self.send_rate(movement)
+                self.active_movements.remove(movement)
+            LIFECYCLE_HANDLER.reset(lifecycle_token)
+            STOP_HANDLER.reset(stop_token)
+            CURRENT_OBJECT.reset(object_token)
             MOVEMENT.reset(movement_token)
             EXECUTION.reset(context)
 
+    async def call_object(self, obj, function, args, kwargs):
+        if not obj.available:
+            return None
+        if len(self.tasks) >= self.maximum_calls:
+            raise RuntimeError("동시에 실행하는 객체 함수가 너무 많아요.")
+        caller = CURRENT_OBJECT.get()
+        parent = asyncio.current_task()
+        detached = [False]
+        task = asyncio.create_task(self.execute(function, args, False, 0.0, obj=obj, kwargs=kwargs))
+        self.tasks.add(task)
+        self.task_owners[task] = obj
+        task.add_done_callback(lambda done: self.finish(done, None, report_error=detached[0]))
+        try:
+            # Stopping a caller does not stop the target object's owned action.
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if (parent not in self.cancelled_tasks and not obj.available
+                    and script_allowed(caller)):
+                return None
+            detached[0] = True
+            if task.done():
+                self.finish(task, None)
+            raise
+
     def movement_context(self, actor, event, args):
-        if event == "키_누름_중":
+        if event == "업데이트될_때":
+            source = "update"
+            generation = self.update_generations.get(actor.id, 0) + 1
+            self.update_generations[actor.id] = generation
+        elif event == "키_누름_중":
             source, generation = "keyboard", self.keyboard_generation
         elif event == "자신_클릭_중":
             source, generation = "pointer", self.pointer_generation
@@ -308,17 +697,24 @@ class ProjectRuntime:
     def movement_active(self, movement):
         if movement is None:
             return True
+        if self.stopped or not movement["actor"].available:
+            return False
         source, generation = movement["source"], movement["generation"]
         if source == "keyboard":
             return bool(self.held_keys) and self.keyboard_generation == generation
         if source == "pointer":
             return (self.pointer_target is movement["actor"]
                     and self.pointer_generation == generation)
+        if source == "update":
+            return self.update_generations.get(movement["actor"].id) == generation
         actor_id = movement["actor"].id
         return bool(self.contacts[actor_id]) and self.contact_generations[actor_id] == generation
 
     def send_rate(self, movement):
         if self.movement_active(movement) and not movement["actor"].is_background:
+            if movement["source"] == "update" and self.remote_exchange is None:
+                self.update_rates[movement["actor"].id] = movement.copy()
+                return
             movement["actor"].queue_physics(
                 "rate", movement["x"], movement["y"], rotation=movement["rotation"],
                 forward=movement["forward"],
@@ -334,20 +730,44 @@ class ProjectRuntime:
         movement["y"] += y
         movement["rotation"] += rotation
         movement["forward"] += forward
+        movement["changed"] = True
         self.send_rate(movement)
 
-    def finish(self, task, guard):
+    def reflect_motion(self, actor, axis):
+        coordinate = "x" if axis == "가로" else "y"
+        for motion in self.motions:
+            if motion["actor"] is actor:
+                motion[coordinate] = -motion[coordinate]
+                motion["heading"] = -motion["heading"]
+        for movement in self.active_movements:
+            if movement["actor"] is actor:
+                movement[coordinate] = -movement[coordinate]
+                movement["rotation"] = -movement["rotation"]
+                movement["heading_fixed"] = True
+        if actor.id in self.update_rates:
+            movement = self.update_rates[actor.id]
+            movement[coordinate] = -movement[coordinate]
+            movement["rotation"] = -movement["rotation"]
+            movement["heading_fixed"] = True
+
+    def finish(self, task, guard, report_error=True):
         self.tasks.discard(task)
+        self.task_owners.pop(task, None)
+        self.cancelled_tasks.discard(task)
+        self.stop_tasks.discard(task)
+        self.lifecycle_tasks.discard(task)
         if guard is not None:
             self.guards.discard(guard)
         if task.cancelled():
             return
         error = task.exception()
-        if error is not None and self.error is None:
+        if report_error and error is not None and self.error is None:
             self.error = error
             self.stopped = True
 
     async def animate(self, actor, x, y, heading, duration):
+        if not actor.available:
+            return
         if not self.initialized:
             raise RuntimeError("이동과 회전은 시작 또는 이벤트 함수 안에서 사용해 주세요.")
         if self.remote_exchange is not None:
@@ -394,7 +814,7 @@ class ProjectRuntime:
 
     async def read_input(self, actor, prompt="", /):
         if EXECUTION.get()[0]:
-            raise RuntimeError("input은 매 프레임 실행되는 '중' 이벤트 대신 시작 또는 일반 이벤트에서 사용해 주세요.")
+            raise RuntimeError("input은 매 프레임 실행되는 '중'·업데이트 이벤트 대신 시작 또는 일반 이벤트에서 사용해 주세요.")
         if self.stopped:
             raise asyncio.CancelledError()
 
@@ -408,7 +828,7 @@ class ProjectRuntime:
         future = asyncio.get_running_loop().create_future()
         request = {
             "id": self.input_sequence, "message": message,
-            "actor": actor.name, "future": future,
+            "actor": actor.name, "owner": actor, "future": future,
         }
         self.input_requests.append(request)
         try:
@@ -444,6 +864,10 @@ class ProjectRuntime:
         if (not isinstance(name, str) or not name.strip()
                 or len(name.encode("utf-16-le", errors="surrogatepass")) > 160):
             raise ValueError("이름에는 1~80자의 비어 있지 않은 문자열을 넣어 주세요.")
+        if name == "마우스":
+            raise ValueError("마우스는 위치 조회에 사용하는 이름이므로 캐릭터 이름으로 사용할 수 없어요.")
+        if name in WALL_NAMES.values():
+            raise ValueError("왼쪽_벽, 오른쪽_벽, 위쪽_벽, 아래쪽_벽은 벽 접촉에 사용하는 이름이에요.")
         if name == actor.name:
             return
         if name in self.by_name:
@@ -453,6 +877,8 @@ class ProjectRuntime:
         self.by_name[name] = actor
 
     def position_of(self, name):
+        if name == "마우스":
+            return self.mouse_position
         return self.target(name).position
 
     def heading_of(self, name):
@@ -461,10 +887,73 @@ class ProjectRuntime:
     def pressed_keys(self):
         return sorted(self.held_keys)
 
+    async def query_contacts(self, actor, kind):
+        if actor.is_background or not actor.available or not actor.visible:
+            return []
+        if not self.initialized:
+            raise RuntimeError("접촉 조회는 시작 또는 이벤트 함수 안에서 사용해 주세요.")
+        if self.remote_exchange is None:
+            if kind == "objects":
+                return actor.touching_names
+            raise RuntimeError("색 접촉 조회는 BlackPy 실행부와 연결된 무대에서 사용해 주세요.")
+        if len(self.pending_queries) >= self.maximum_calls:
+            raise RuntimeError("접촉 조회가 너무 많이 기다리고 있어요.")
+
+        self.query_sequence += 1
+        identity = f"q{self.query_sequence}"
+        future = asyncio.get_running_loop().create_future()
+        self.pending_queries[identity] = {
+            "id": identity, "actor": actor, "kind": kind, "future": future,
+            "generation": self.query_generations.get(actor.id, 0), "sent": False,
+        }
+        try:
+            return await future
+        finally:
+            self.pending_queries.pop(identity, None)
+
+    def collect_queries(self):
+        queries = []
+        for query in self.pending_queries.values():
+            if query["sent"] or query["future"].done():
+                continue
+            query["sent"] = True
+            queries.append(query)
+            if len(queries) == 32:
+                break
+        return queries
+
+    def resolve_queries(self, result, sent):
+        replies = {query.get("id"): query for query in result.get("queries", [])}
+        for query in sent:
+            future, actor = query["future"], query["actor"]
+            if future.done():
+                continue
+            if (not actor.available or self.stopped
+                    or query["generation"] != self.query_generations.get(actor.id, 0)):
+                future.cancel()
+                continue
+            reply = replies.get(query["id"])
+            if reply is None:
+                future.set_exception(RuntimeError("접촉 조회 응답을 받지 못했어요."))
+                continue
+            if reply.get("error") is not None:
+                future.set_exception(RuntimeError(str(reply["error"])))
+                continue
+            values = reply.get("values")
+            if not isinstance(values, list) or any(not isinstance(value, str) for value in values):
+                future.set_exception(RuntimeError("접촉 조회 응답의 목록을 확인할 수 없어요."))
+                continue
+            future.set_result(list(values) if actor.visible else [])
+
+    def dispatch_updates(self, delta_time):
+        for obj in list(self.objects):
+            if obj.has_started and obj.available:
+                self.dispatch(obj, "업데이트될_때", delta_time=delta_time)
+
     def click_target(self, x, y):
         for actor in reversed(self.actors):
             width, height = actor.dimensions
-            if (actor.visible and abs(actor.position[0] - x) <= width / 2
+            if (actor.active and actor.visible and abs(actor.position[0] - x) <= width / 2
                     and abs(actor.position[1] - y) <= height / 2):
                 return actor
         return self.background
@@ -482,6 +971,9 @@ class ProjectRuntime:
     def accept(self, events):
         for event in events:
             kind = event["kind"]
+            if kind in ("pointermove", "pointerdown", "pointerup"):
+                self.mouse_position = (float(event.get("x", self.mouse_position[0])),
+                                       float(event.get("y", self.mouse_position[1])))
             if kind == "answer":
                 self.accept_answer(event)
             elif not self.initialized:
@@ -501,7 +993,14 @@ class ProjectRuntime:
                         self.keyboard_generation += 1
                     self.key_event("키_누름_끝", key)
             elif kind == "pointerdown":
-                if self.event_pointer_target is None and event.get("button", "왼쪽") == "왼쪽":
+                button = event.get("button", "왼쪽")
+                if button == "오른쪽" and self.event_right_pointer_target is None:
+                    self.event_right_pointer_target = next(
+                        (obj for obj in self.objects if obj.id == event.get("targetId")),
+                        self.click_target(event["x"], event["y"]),
+                    )
+                    self.dispatch(self.event_right_pointer_target, "자신_우클릭")
+                elif button == "왼쪽" and self.event_pointer_target is None:
                     self.event_pointer_target = next(
                         (obj for obj in self.objects if obj.id == event.get("targetId")),
                         self.click_target(event["x"], event["y"]),
@@ -511,7 +1010,11 @@ class ProjectRuntime:
                         self.pointer_generation = event.get("generation", self.input_generation)
                     self.dispatch(self.event_pointer_target, "자신_클릭")
             elif kind == "pointerup":
-                self.release_pointer()
+                button = event.get("button", "왼쪽")
+                if button == "오른쪽":
+                    self.event_right_pointer_target = None
+                elif button == "왼쪽":
+                    self.release_pointer()
             elif kind == "reset":
                 for key in sorted(self.event_keys):
                     self.key_event("키_누름_끝", key)
@@ -519,6 +1022,7 @@ class ProjectRuntime:
                 if self.remote_exchange is None:
                     self.keyboard_generation += 1
                 self.release_pointer()
+                self.event_right_pointer_target = None
 
         # Queued transitions can lag behind the server's current movement state.
         if self.remote_exchange is None:
@@ -535,12 +1039,22 @@ class ProjectRuntime:
         # The running application always obtains contacts from the C# engine.
         current = {actor.id: set() for actor in self.actors}
         for index, actor in enumerate(self.actors):
-            if not actor.visible or actor.physics == "없음":
+            if not actor.active or not actor.visible or actor.physics == "없음":
                 continue
             width, height = actor.dimensions
+            x, y = actor.position
+            half_width, half_height = actor.collision_extents()
+            for identity, touching in (
+                ("left-wall", x - half_width <= -400 + 0.75),
+                ("right-wall", x + half_width >= 400 - 0.75),
+                ("top-wall", y + half_height >= 300 - 0.75),
+                ("bottom-wall", y - half_height <= -300 + 0.75),
+            ):
+                if touching:
+                    current[actor.id].add(identity)
             for other in self.actors[index + 1:]:
                 other_width, other_height = other.dimensions
-                if (other.visible and other.physics != "없음"
+                if (other.active and other.visible and other.physics != "없음"
                         and abs(actor.position[0] - other.position[0]) <= (width + other_width) / 2
                         and abs(actor.position[1] - other.position[1]) <= (height + other_height) / 2):
                     current[actor.id].add(other.id)
@@ -550,18 +1064,19 @@ class ProjectRuntime:
 
     async def synchronize_physics(self, delta_time):
         if self.physics_step is None:
-            if any(actor.physics == "물리" for actor in self.actors):
+            if any(actor.active and actor.physics == "물리" for actor in self.actors):
                 raise RuntimeError("물리 기능은 BlackPy 실행부와 연결된 무대에서 사용해 주세요.")
             for actor in self.actors:
                 actor._physics_commands.clear()
                 actor._physics_baseline = actor.physics_snapshot()
             return self.local_contacts()
 
-        snapshots = [actor.physics_snapshot() for actor in self.actors]
-        baselines = [actor._physics_baseline for actor in self.actors]
+        sent_actors = list(self.actors)
+        snapshots = [actor.physics_snapshot() for actor in sent_actors]
+        baselines = [actor._physics_baseline for actor in sent_actors]
         commands = []
         revisions = []
-        for actor, sent in zip(self.actors, snapshots):
+        for actor, sent in zip(sent_actors, snapshots):
             commands.extend(actor._physics_commands)
             actor._physics_commands = []
             revisions.append(actor._absolute_revision)
@@ -569,7 +1084,9 @@ class ProjectRuntime:
 
         result = await self.physics_step(delta_time, baselines, commands)
         by_id = {state["id"]: state for state in result["actors"]}
-        for actor, sent, revision in zip(self.actors, snapshots, revisions):
+        for actor, sent, revision in zip(sent_actors, snapshots, revisions):
+            if actor.deleted or actor.id not in by_id:
+                continue
             resolved = by_id[actor.id]
             if actor._absolute_revision == revision:
                 # Preserve commands that ran while the HTTP request was waiting.
@@ -578,9 +1095,11 @@ class ProjectRuntime:
                     actor._position[1] + (resolved["y"] - sent["y"]),
                 )
 
-        active = {actor.id for actor in self.actors if actor.visible and actor.physics != "없음"}
+        active = {actor.id for actor in self.actors
+                  if actor.active and actor.visible and actor.physics != "없음"}
         return {
-            actor.id: set(by_id[actor.id]["contacts"]) & active if actor.id in active else set()
+            actor.id: set(by_id.get(actor.id, {}).get("contacts", [])) & (active | WALL_NAMES.keys())
+            if actor.id in active else set()
             for actor in self.actors
         }
 
@@ -588,7 +1107,7 @@ class ProjectRuntime:
 
         # Build every contact snapshot before student handlers can change state.
         for actor in self.actors:
-            before, after = self.contacts[actor.id], current[actor.id]
+            before, after = self.contacts.get(actor.id, set()), current.get(actor.id, set())
             if before != after:
                 self.contact_generations[actor.id] += 1
             groups = (
@@ -598,15 +1117,36 @@ class ProjectRuntime:
             )
             for event, identities in groups:
                 if identities:
-                    names = [other.name for other in self.actors if other.id in identities]
-                    self.dispatch(actor, event, (names,), delta_time, queued=True)
+                    names = self.contact_names(identities)
+                    if event == "닿는_중":
+                        self.dispatch(actor, event, (names,), delta_time, queued=True)
+                    else:
+                        for name in names:
+                            self.dispatch(actor, event, (name,), delta_time, queued=True)
         self.contacts = current
+        self.retired_names.clear()
+
+    def contact_names(self, identities):
+        return ([actor.name for actor in self.actors if actor.id in identities]
+                + [name for identity, name in WALL_NAMES.items() if identity in identities]
+                + [name for identity, name in self.retired_names.items() if identity in identities])
 
     async def advance(self, delta_time, events=()):
+        self.expire_stop_handlers()
         delta_time = number(delta_time, "프레임 시간", 0, float("inf"))
         self.elapsed += delta_time
         self.accept(events)
         completed = []
+
+        for movement in list(self.update_rates.values()):
+            actor = movement["actor"]
+            if actor.available:
+                angle = math.radians(actor.heading)
+                actor.apply_delta(
+                    (movement["x"] + math.cos(angle) * movement["forward"]) * delta_time,
+                    (movement["y"] + math.sin(angle) * movement["forward"]) * delta_time,
+                    movement["rotation"] * delta_time,
+                )
 
         for motion in list(self.motions):
             if motion["future"].done():
@@ -635,6 +1175,7 @@ class ProjectRuntime:
         self.dispatch_held_keys(delta_time)
         if self.pointer_target is not None:
             self.dispatch(self.pointer_target, "자신_클릭_중", delta_time=delta_time)
+        self.dispatch_updates(delta_time)
         await asyncio.sleep(0)
 
     def display_snapshot(self, definition):
@@ -658,6 +1199,8 @@ class ProjectRuntime:
         prompt = self.input_requests[0] if self.input_requests else None
         return {
             "active": True, "background": self.background_kind,
+            "backgroundImage": self.background.image if self.background.kind == self.background_kind else None,
+            "stamps": [stamp.copy() for stamp in self.stamps],
             "sprites": [actor.snapshot() for actor in self.actors],
             "displays": [self.display_snapshot(display) for display in self.project.get("displays", [])],
             "message": self.message,
@@ -668,12 +1211,24 @@ class ProjectRuntime:
 
     async def close(self):
         self.stopped = True
+        for query in self.pending_queries.values():
+            query["future"].cancel()
+        self.pending_queries.clear()
+        self.update_rates.clear()
         pending = list(self.tasks)
         for task in pending:
+            self.cancelled_tasks.add(task)
             task.cancel()
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
         self.tasks.clear()
+        self.task_owners.clear()
+        self.cancelled_tasks.clear()
+        self.stop_tasks.clear()
+        self.lifecycle_tasks.clear()
+        self.transition_queues.clear()
+        self.transition_workers.clear()
+        self.pending_stops.clear()
         self.guards.clear()
         self.motions.clear()
         self.timers.clear()
@@ -719,7 +1274,7 @@ class ProjectRuntime:
                     self.accept(events)
                 previous = now
                 await transport.publish(self.snapshot())
-                if started and not self.persistent and not self.tasks and not self.speech_pending:
+                if started and self.finish_if_idle():
                     break
                 # Keep short scheduler delays from shifting every later frame.
                 next_frame += frame_interval
@@ -746,19 +1301,32 @@ class ProjectRuntime:
             await self.close()
 
     async def synchronize_remote(self, ready):
+        pending_stops = list(self.pending_stops)
+        sent_actors = list(self.actors)
+        retired = set(self.retired_names)
         positions = [(actor._position, actor._absolute_revision, actor._heading_revision)
-                     for actor in self.actors]
-        baselines = [actor._physics_baseline for actor in self.actors]
+                     for actor in sent_actors]
+        baselines = [actor._physics_baseline for actor in sent_actors]
         commands = []
-        for actor in self.actors:
+        for actor in sent_actors:
             commands.extend(actor._physics_commands)
             actor._physics_commands = []
             actor._physics_baseline = actor.physics_snapshot()
-        result = await self.remote_exchange(
-            self.snapshot(), baselines, commands, ready, self.completed_ack, self.contact_ack,
-        )
+        queries = self.collect_queries()
+        arguments = (self.snapshot(), baselines, commands, ready, self.completed_ack, self.contact_ack)
+        if queries:
+            packets = [{"id": query["id"], "actorId": query["actor"].id, "kind": query["kind"]}
+                       for query in queries]
+            result = await self.remote_exchange(*arguments, packets)
+        else:
+            result = await self.remote_exchange(*arguments)
+        result["retiredIds"] = retired
         by_id = {state["id"]: state for state in result["actors"]}
-        for actor, (sent_position, position_revision, heading_revision) in zip(self.actors, positions):
+        active = {actor.id for actor in self.actors
+                  if actor.active and actor.visible and actor.physics != "없음"}
+        for actor, (sent_position, position_revision, heading_revision) in zip(sent_actors, positions):
+            if actor.deleted or actor.id not in by_id:
+                continue
             state = by_id[actor.id]
             if actor._absolute_revision == position_revision:
                 actor._position = (
@@ -767,25 +1335,36 @@ class ProjectRuntime:
                 )
             if actor._heading_revision == heading_revision:
                 actor._heading = state["heading"] % 360
-            self.contacts[actor.id] = set(state["contacts"])
+            self.contacts[actor.id] = (
+                set(state["contacts"]) & (active | WALL_NAMES.keys()) if actor.id in active else set()
+            )
             self.contact_generations[actor.id] = state["contactGeneration"]
 
         # Resume student statements only after the authoritative pose is visible.
+        self.resolve_queries(result, queries)
         self.completed_ack = list(result["completed"])
         for token in self.completed_ack:
             future = self.remote_motions.get(token)
             if future is not None and not future.done():
                 future.set_result(None)
+        for obj in pending_stops:
+            if obj in self.pending_stops:
+                self.pending_stops.remove(obj)
+                self.begin_stop_handler(obj)
         return result
 
     def accept_remote(self, result, delta_time, started):
         self.accept(result["events"])
+        self.mouse_position = (result.get("mouseX", self.mouse_position[0]),
+                               result.get("mouseY", self.mouse_position[1]))
+        if result.get("stopRequested") and self.initialized:
+            self.request_stop()
         if not started:
             return
         self.keyboard_generation = result["keyboardGeneration"]
         self.held_keys = set(result["keys"])
         self.pointer_target = next(
-            (obj for obj in self.objects if obj.id == result.get("pointerId")), None,
+            (obj for obj in self.objects if obj.id == result.get("pointerId") and obj.active), None,
         )
         self.pointer_generation = result["pointerGeneration"]
 
@@ -794,10 +1373,14 @@ class ProjectRuntime:
             if contact["sequence"] <= self.contact_ack:
                 continue
             self.contact_ack = contact["sequence"]
-            names = [actor.name for actor in self.actors if actor.id in contact["others"]]
+            names = self.contact_names(contact["others"])
             event = "닿았을_때" if contact["kind"] == "enter" else "닿는_중_종료"
-            if names:
-                self.dispatch(objects[contact["id"]], event, (names,), delta_time, queued=True)
+            if names and contact["id"] in objects:
+                for name in names:
+                    self.dispatch(objects[contact["id"]], event, (name,), delta_time, queued=True)
+
+        for identity in result.get("retiredIds", ()):
+            self.retired_names.pop(identity, None)
 
         if result["tick"] <= self.remote_tick:
             return
@@ -809,6 +1392,7 @@ class ProjectRuntime:
         self.dispatch_held_keys(delta_time)
         if self.pointer_target is not None:
             self.dispatch(self.pointer_target, "자신_클릭_중", delta_time=delta_time)
+        self.dispatch_updates(delta_time)
 
     async def run_remote(self):
         initialization = asyncio.create_task(self.initialize())
@@ -818,12 +1402,19 @@ class ProjectRuntime:
             next_poll = previous
             poll_interval = 1 / 60
             while not self.stopped:
+                self.expire_stop_handlers()
                 await asyncio.sleep(0)
                 if initialization.done() and not started:
                     await initialization
                 result = await self.synchronize_remote(started)
+                if result.get("stopRequested") and not self.initialized:
+                    initialization.cancel()
+                    await asyncio.gather(initialization, return_exceptions=True)
+                    break
                 if initialization.done() and not started:
                     await initialization
+                    if result.get("stopRequested"):
+                        self.request_stop()
                     self.start()
                     started = True
                 now = time.perf_counter()
@@ -836,7 +1427,7 @@ class ProjectRuntime:
                 # Held speech ends in the same exchange as its key, click or contact.
                 self.expire_speech()
                 await asyncio.sleep(0)
-                if started and not self.persistent and not self.tasks and not self.speech_pending:
+                if started and self.finish_if_idle():
                     break
                 next_poll += poll_interval
                 now = time.perf_counter()
@@ -870,12 +1461,14 @@ class HttpTransport:
         self.writer = http.client.HTTPConnection(endpoint.hostname, endpoint.port, timeout=3)
         self.sequence = 0
 
-    async def exchange(self, scene, actors, commands, ready, acknowledged_completions, contact_ack):
+    async def exchange(self, scene, actors, commands, ready, acknowledged_completions, contact_ack,
+                       queries=None):
         self.sequence += 1
         return await asyncio.to_thread(self.request, self.writer, "POST", "/api/simulation/exchange", {
             "runId": self.run_id, "sequence": self.sequence, "ready": ready,
             "scene": scene, "actors": actors, "commands": commands,
             "acknowledgedCompletions": acknowledged_completions, "contactAck": contact_ack,
+            "queries": [] if queries is None else queries,
         },)
 
     async def physics_step(self, delta_time, actors, commands):

@@ -4,7 +4,7 @@
 
 ## 실행
 
-BlackPy 0.1.17 이상을 설치하고 이 폴더의 `시작.pyw`를 실행한다. 저장소 루트에서는 `python -m blackpy run ./samples/04-object-calls`로 연다.
+BlackPy 0.1.18 이상을 설치하고 이 폴더의 `시작.pyw`를 실행한다. 저장소 루트에서는 `python -m blackpy run ./samples/04-object-calls`로 연다.
 
 ## 조작과 예상 결과
 

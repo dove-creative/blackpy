@@ -19,10 +19,12 @@ namespace BlackThunder.BlackPy
         private const double UnitsPerMeter = 100;
         private const double TimeStep = 1.0 / 120;
         private const float ContactTolerance = 0.0075f;
+        private static readonly string[] _wallIds = { "left-wall", "right-wall", "top-wall", "bottom-wall" };
         private readonly Dictionary<string, Actor> _actors = new(StringComparer.Ordinal);
         private readonly List<Collider> _boundaries = new();
         private string? _runId;
         private int _actorCount;
+        private bool _dynamicActors;
         private B2WorldId _world;
         private double _remainder;
 
@@ -38,6 +40,7 @@ namespace BlackThunder.BlackPy
             public string Id = "";
             public string Mode = "충돌만";
             public bool Visible = true;
+            public bool Active = true;
             public double Mass;
             public double Gravity = 1;
             public double Width;
@@ -46,15 +49,17 @@ namespace BlackThunder.BlackPy
             public double Y;
             public double Heading;
             public bool Trigger;
+            public B2Vec2 IncomingVelocity;
+            public B2Vec2 WallVelocity;
             public B2ShapeId Shape;
-            public bool Enabled => Visible && Mode != "없음";
+            public bool Enabled => Active && Visible && Mode != "없음";
             public bool Solid => Enabled && !Trigger;
         }
 
 
         // Content --------------------
         // Run lifetime
-        public void BeginRun(string runId, int actorCount)
+        public void BeginRun(string runId, int actorCount, bool dynamicActors = false)
         {
             if (string.IsNullOrEmpty(runId) || actorCount < 0 || actorCount > 64)
                 throw Invalid("물리 실행과 캐릭터 수를 확인해 주세요.");
@@ -65,6 +70,7 @@ namespace BlackThunder.BlackPy
             _world = b2CreateWorld(definition);
             _runId = runId;
             _actorCount = actorCount;
+            _dynamicActors = dynamicActors;
             AddBoundary(-4.5f, 0, 0.5f, 4);
             AddBoundary(4.5f, 0, 0.5f, 4);
             AddBoundary(0, -3.5f, 5, 0.5f);
@@ -77,6 +83,17 @@ namespace BlackThunder.BlackPy
                 throw new BlackPyException(409, "끝났거나 다른 실행의 물리 요청입니다.");
 
             Validate(request);
+            if (_dynamicActors)
+            {
+                var retained = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var state in request.Actors) retained.Add(state.Id);
+                foreach (var id in new List<string>(_actors.Keys))
+                {
+                    if (retained.Contains(id)) continue;
+                    b2DestroyBody(_actors[id].Body);
+                    _actors.Remove(id);
+                }
+            }
             foreach (PhysicsActorState state in request.Actors) Synchronize(state);
             foreach (PhysicsCommand command in request.Commands) Apply(command);
 
@@ -84,7 +101,16 @@ namespace BlackThunder.BlackPy
 
             while (_remainder + 1e-12 >= TimeStep)
             {
+                foreach (var actor in _actors.Values)
+                    if (actor.Mode == "물리" && actor.Enabled)
+                        actor.IncomingVelocity = b2Body_GetLinearVelocity(actor.Body);
                 b2World_Step(_world, (float)TimeStep, 4);
+                foreach (var actor in _actors.Values)
+                {
+                    if (actor.Mode != "물리" || !actor.Enabled) continue;
+                    ReadPosition(actor);
+                    RememberWallImpact(actor);
+                }
                 _remainder -= TimeStep;
             }
 
@@ -96,6 +122,7 @@ namespace BlackThunder.BlackPy
             if (_runId != null) b2DestroyWorld(_world);
             _runId = null;
             _actorCount = 0;
+            _dynamicActors = false;
             _remainder = 0;
             _actors.Clear();
             _boundaries.Clear();
@@ -139,6 +166,7 @@ namespace BlackThunder.BlackPy
             var body = actor!.Body;
             var changedMode = actor.Mode != state.Mode;
             var changedVisibility = actor.Visible != state.Visible;
+            var changedActivity = actor.Active != state.Active;
             var resized = actor.Width != state.Width || actor.Height != state.Height;
             var changedTrigger = actor.Trigger != state.Trigger;
 
@@ -163,14 +191,16 @@ namespace BlackThunder.BlackPy
                 b2Body_SetBullet(body, state.Mode == "물리");
             }
 
-            if (created || changedMode || changedVisibility)
+            if (created || changedMode || changedVisibility || changedActivity)
             {
                 b2Body_SetLinearVelocity(body, b2Vec2_zero);
                 b2Body_SetAngularVelocity(body, 0);
+                actor.WallVelocity = b2Vec2_zero;
             }
 
             actor.Mode = state.Mode;
             actor.Visible = state.Visible;
+            actor.Active = state.Active;
             actor.Trigger = state.Trigger;
 
             if (state.Mode == "물리" && (created || changedMode || resized || actor.Mass != state.Mass))
@@ -210,6 +240,7 @@ namespace BlackThunder.BlackPy
             switch (command.Kind)
             {
                 case "move":
+                    if (!actor.Active) break;
                     Rotate(actor, command.Rotation);
                     var radians = actor.Heading * Math.PI / 180;
                     Move(actor, command.X + Math.Cos(radians) * command.Forward,
@@ -232,6 +263,10 @@ namespace BlackThunder.BlackPy
                 case "stop":
                     b2Body_SetLinearVelocity(actor.Body, b2Vec2_zero);
                     b2Body_SetAngularVelocity(actor.Body, 0);
+                    actor.WallVelocity = b2Vec2_zero;
+                    break;
+                case "flip":
+                    if (command.X == 1) Flip(actor, command.Mode == "가로");
                     break;
                 default:
                     var state = new PhysicsActorState
@@ -245,6 +280,7 @@ namespace BlackThunder.BlackPy
                         Mass = actor.Mass,
                         Gravity = actor.Gravity,
                         Visible = actor.Visible,
+                        Active = actor.Active,
                         Heading = actor.Heading,
                         Trigger = actor.Trigger,
                     };
@@ -274,11 +310,67 @@ namespace BlackThunder.BlackPy
                         throw Invalid("가시성은 0 또는 1이어야 합니다.");
                     state.Visible = command.X == 1;
                     break;
+                case "active":
+                    if (command.X != 0 && command.X != 1)
+                        throw Invalid("활성화 상태는 0 또는 1이어야 합니다.");
+                    state.Active = command.X == 1;
+                    break;
                 case "resize":
                     state.Width = command.X;
                     state.Height = command.Y;
                     break;
+                case "flip":
+                    if ((command.Mode != "가로" && command.Mode != "세로") || (command.X != 0 && command.X != 1))
+                        throw Invalid("뒤집기는 가로 또는 세로 방향과 올바른 반사 옵션이 필요합니다.");
+                    break;
             }
+        }
+
+        private static void Flip(Actor actor, bool horizontal)
+        {
+            if (actor.Mode == "물리") ReadPosition(actor);
+            var velocity = b2Body_GetLinearVelocity(actor.Body);
+            actor.Heading = Normalize(horizontal ? 180 - actor.Heading : -actor.Heading);
+            if (horizontal)
+            {
+                var impact = MatchingWall(actor, actor.WallVelocity.X, true) ? actor.WallVelocity.X : 0;
+                velocity.X = ReflectedVelocity(velocity.X, impact);
+                actor.WallVelocity.X = 0;
+            }
+            else
+            {
+                var impact = MatchingWall(actor, actor.WallVelocity.Y, false) ? actor.WallVelocity.Y : 0;
+                velocity.Y = ReflectedVelocity(velocity.Y, impact);
+                actor.WallVelocity.Y = 0;
+            }
+            SetPosition(actor, actor.X, actor.Y);
+            b2Body_SetLinearVelocity(actor.Body, velocity);
+            b2Body_SetAngularVelocity(actor.Body, -b2Body_GetAngularVelocity(actor.Body));
+        }
+
+        private static float ReflectedVelocity(float current, float incoming) =>
+            -(current * incoming >= 0 && Math.Abs(current) < Math.Abs(incoming) ? incoming : current);
+
+        private static bool MatchingWall(Actor actor, float incoming, bool horizontal) => incoming != 0
+            && TouchesWall(actor, horizontal
+                ? incoming < 0 ? "left-wall" : "right-wall"
+                : incoming < 0 ? "bottom-wall" : "top-wall");
+
+        private static void RememberWallImpact(Actor actor)
+        {
+            var velocity = b2Body_GetLinearVelocity(actor.Body);
+            var left = TouchesWall(actor, "left-wall");
+            var right = TouchesWall(actor, "right-wall");
+            var top = TouchesWall(actor, "top-wall");
+            var bottom = TouchesWall(actor, "bottom-wall");
+            if (!MatchingWall(actor, actor.WallVelocity.X, true)) actor.WallVelocity.X = 0;
+            if (actor.WallVelocity.X == 0 && Math.Abs(velocity.X) < Math.Abs(actor.IncomingVelocity.X)
+                && ((left && actor.IncomingVelocity.X < 0) || (right && actor.IncomingVelocity.X > 0)))
+                actor.WallVelocity.X = actor.IncomingVelocity.X;
+            if (!MatchingWall(actor, actor.WallVelocity.Y, false)) actor.WallVelocity.Y = 0;
+            if (actor.WallVelocity.Y == 0 && Math.Abs(velocity.Y) < Math.Abs(actor.IncomingVelocity.Y)
+                && ((bottom && actor.IncomingVelocity.Y < 0) || (top && actor.IncomingVelocity.Y > 0)))
+                actor.WallVelocity.Y = actor.IncomingVelocity.Y;
         }
 
         private void Move(Actor actor, double x, double y)
@@ -441,11 +533,12 @@ namespace BlackThunder.BlackPy
         // Results and contacts
         private PhysicsStepResult Snapshot()
         {
-            var results = new PhysicsActorResult[_actorCount];
+            var results = new PhysicsActorResult[_actors.Count];
+            var actors = new List<Actor>(_actors.Values);
 
             for (int i = 0; i < results.Length; i++)
             {
-                var actor = _actors["actor-" + (i + 1)];
+                var actor = _dynamicActors ? actors[i] : _actors["actor-" + (i + 1)];
                 if (actor.Mode == "물리") ReadPosition(actor);
                 results[i] = new PhysicsActorResult
                     { Id = actor.Id, X = actor.X, Y = actor.Y, Heading = actor.Heading };
@@ -472,8 +565,33 @@ namespace BlackThunder.BlackPy
                 }
             }
 
-            for (int i = 0; i < results.Length; i++) results[i].Contacts = contacts[i].ToArray();
+            for (int i = 0; i < results.Length; i++)
+            {
+                var actor = _actors[results[i].Id];
+                if (actor.Enabled)
+                    foreach (var wall in _wallIds)
+                        if (TouchesWall(actor, wall)) contacts[i].Add(wall);
+                results[i].Contacts = contacts[i].ToArray();
+            }
             return new PhysicsStepResult { Actors = results };
+        }
+
+        private static bool TouchesWall(Actor actor, string wall)
+        {
+            var radians = actor.Heading * Math.PI / 180;
+            var halfWidth = (Math.Abs(Math.Cos(radians)) * actor.Width
+                + Math.Abs(Math.Sin(radians)) * actor.Height) / 2;
+            var halfHeight = (Math.Abs(Math.Sin(radians)) * actor.Width
+                + Math.Abs(Math.Cos(radians)) * actor.Height) / 2;
+            var tolerance = ContactTolerance * UnitsPerMeter;
+            return wall switch
+            {
+                "left-wall" => actor.X - halfWidth <= -400 + tolerance,
+                "right-wall" => actor.X + halfWidth >= 400 - tolerance,
+                "top-wall" => actor.Y + halfHeight >= 300 - tolerance,
+                "bottom-wall" => actor.Y - halfHeight <= -300 + tolerance,
+                _ => false,
+            };
         }
 
         private static B2DistanceOutput Distance(Collider first, Collider second)
@@ -505,7 +623,8 @@ namespace BlackThunder.BlackPy
         internal void Validate(PhysicsStepRequest request)
         {
             ValidateNumber(request.DeltaTime, 0, 10, "프레임 시간");
-            if (request.Actors == null || request.Actors.Length != _actorCount)
+            if (request.Actors == null || request.Actors.Length > 64
+                || (!_dynamicActors && request.Actors.Length != _actorCount))
                 throw Invalid("등록한 캐릭터 전체의 물리 상태가 필요합니다.");
             if (request.Commands == null || request.Commands.Length > 8192)
                 throw Invalid("한 프레임의 물리 명령은 8192개 이하여야 합니다.");
@@ -516,7 +635,8 @@ namespace BlackThunder.BlackPy
 
             foreach (PhysicsActorState actor in request.Actors)
             {
-                if (actor == null || actor.Id == null || !expected.Remove(actor.Id))
+                if (actor == null || actor.Id == null || effective.ContainsKey(actor.Id)
+                    || (_dynamicActors ? !ValidActorId(actor.Id, _actorCount) : !expected.Remove(actor.Id)))
                     throw Invalid("물리 캐릭터 번호가 중복되거나 등록되어 있지 않습니다.");
 
                 ValidateNumber(actor.X, -100000, 100000, "가로 위치");
@@ -531,7 +651,7 @@ namespace BlackThunder.BlackPy
                     Mode = actor.Mode,
                     Mass = actor.Mass,
                     Gravity = actor.Gravity,
-                    Visible = actor.Visible, Trigger = actor.Trigger, Heading = actor.Heading,
+                    Visible = actor.Visible, Active = actor.Active, Trigger = actor.Trigger, Heading = actor.Heading,
                 });
             }
 
@@ -542,7 +662,8 @@ namespace BlackThunder.BlackPy
                 if (command.Kind != "move" && command.Kind != "teleport"
                     && command.Kind != "impulse" && command.Kind != "stop"
                     && command.Kind != "mode" && command.Kind != "mass" && command.Kind != "gravity"
-                    && command.Kind != "visible" && command.Kind != "resize" && command.Kind != "heading")
+                    && command.Kind != "visible" && command.Kind != "active"
+                    && command.Kind != "resize" && command.Kind != "heading" && command.Kind != "flip")
                     throw Invalid("물리 명령의 종류를 확인해 주세요.");
 
                 ValidateNumber(command.X, command.Kind == "heading" ? -1000000 : -100000,
@@ -565,6 +686,15 @@ namespace BlackThunder.BlackPy
                 throw Invalid("물리 설정은 없음, 충돌만, 물리 중 하나여야 합니다.");
             if (actor.Mode == "물리" && (actor.Width > 800 || actor.Height > 600))
                 throw Invalid("물리 객체의 크기는 무대 안에 들어갈 수 있어야 합니다.");
+        }
+
+        internal static bool ValidActorId(string id, int originalCount)
+        {
+            var original = id.StartsWith("actor-", StringComparison.Ordinal);
+            if (!original && !id.StartsWith("clone-", StringComparison.Ordinal)) return false;
+            var suffix = id.Substring(6);
+            return long.TryParse(suffix, out var number) && number > 0 && suffix == number.ToString()
+                && (!original || number <= originalCount);
         }
 
         private static void ValidateNumber(double value, double minimum, double maximum, string label)

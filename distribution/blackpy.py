@@ -7,6 +7,9 @@ import random
 
 EXECUTION = contextvars.ContextVar("blackpy_execution", default=(False, 0.0))
 MOVEMENT = contextvars.ContextVar("blackpy_movement", default=None)
+CURRENT_OBJECT = contextvars.ContextVar("blackpy_object", default=None)
+STOP_HANDLER = contextvars.ContextVar("blackpy_stop_handler", default=False)
+LIFECYCLE_HANDLER = contextvars.ContextVar("blackpy_lifecycle_handler", default=None)
 BACKGROUNDS = {"plain", "city", "dance", "track", "court", "forest"}
 STYLES = {
     "car": (120, 70, "#ef7857"), "cat": (86, 96, "#ffbb55"),
@@ -21,8 +24,13 @@ STATE_NAMES = {
     "속도": "speed", "크기": "scale", "가시성": "visible",
     "배경": "background", "물리": "physics", "무게": "mass", "중력": "gravity",
     "닿은_객체_리스트": "touching_names",
+    "활성화_상태": "active", "게임_중": "game_running",
 }
 PHYSICS_MODES = {"없음", "충돌만", "물리"}
+WALL_NAMES = {
+    "left-wall": "왼쪽_벽", "right-wall": "오른쪽_벽",
+    "top-wall": "위쪽_벽", "bottom-wall": "아래쪽_벽",
+}
 # 속도 배율 1에서 일반 이동은 초당 200, 일반 회전은 초당 180도로 진행한다.
 MOVE_SPEED = 200
 TURN_SPEED = 180
@@ -39,6 +47,12 @@ def number(value, label, minimum=-100000, maximum=100000):
     if not math.isfinite(value) or not minimum <= value <= maximum:
         raise ValueError(f"{label}에는 {minimum}~{maximum}의 숫자를 넣어 주세요.")
     return float(value)
+
+
+def position_pair(value):
+    if not isinstance(value, (tuple, list)) or len(value) != 2:
+        raise TypeError("위치에는 (가로, 세로)처럼 숫자 두 개를 넣어 주세요.")
+    return number(value[0], "가로 위치"), number(value[1], "세로 위치")
 
 
 def random_integer(minimum, maximum):
@@ -66,6 +80,21 @@ class ScriptObject:
         self._name = "배경" if is_background else specification["name"]
         self.filename = specification["file"]
         self.kind = specification.get("kind", "plain" if is_background else "cat")
+        self.costumes = specification.get("costumes") or [{
+            "kind": self.kind, "image": specification.get("image"),
+        }]
+        self.costumes = [{"kind": costume.get("kind") or self.kind,
+                          "image": costume.get("image")} for costume in self.costumes]
+        self.costume_index = 0
+        self.kind = self.costumes[0]["kind"]
+        self.image = self.costumes[0]["image"]
+        self.stopped = False
+        self._active = True if is_background else specification.get("active", True)
+        if not isinstance(self._active, bool):
+            raise TypeError("활성화 상태에는 True 또는 False를 넣어 주세요.")
+        self.has_started = False
+        self.deleted = False
+        self.deleting = False
         self.namespace = {}
         self.handlers = {}
         self.speech = ""
@@ -78,6 +107,7 @@ class ScriptObject:
         self._scale = 1.0
         self._visible = True
         self._mirrored = False
+        self._drawing_heading_offset = 0.0
         self._physics = "충돌만"
         self._trigger = False
         self._mass = 1.0
@@ -107,6 +137,35 @@ class ScriptObject:
             raise ValueError("배경에는 캐릭터 전용 상태 값이 없어요.")
 
     @property
+    def active(self):
+        return self._active
+
+    @active.setter
+    def active(self, value):
+        raise ValueError("활성화 상태는 활성화_설정하기(True 또는 False)로 바꿔 주세요.")
+
+    @property
+    def available(self):
+        return self._active and not (self.stopped or self.deleted or self.deleting)
+
+    @property
+    def game_running(self):
+        return self.has_started and self.available and not self.runtime.stopped
+
+    async def set_active(self, value):
+        if not self.is_background:
+            await self.runtime.set_active(self, value)
+
+    def clone(self):
+        if not self.is_background:
+            return self.runtime.clone(self)
+        return None
+
+    async def delete(self):
+        if not self.is_background:
+            await self.runtime.delete(self)
+
+    @property
     def name(self):
         return self._name
 
@@ -128,9 +187,9 @@ class ScriptObject:
     @position.setter
     def position(self, value):
         self.require_actor()
-        if not isinstance(value, (tuple, list)) or len(value) != 2:
-            raise TypeError("위치에는 (가로, 세로)처럼 숫자 두 개를 넣어 주세요.")
-        self._position = (number(value[0], "가로 위치"), number(value[1], "세로 위치"))
+        if self.stopped:
+            return
+        self._position = position_pair(value)
         self._absolute_revision += 1
         self.queue_physics("teleport", *self._position)
 
@@ -142,6 +201,8 @@ class ScriptObject:
     @heading.setter
     def heading(self, value):
         self.require_actor()
+        if self.stopped:
+            return
         movement = MOVEMENT.get()
         if movement is not None and movement["actor"] is self:
             movement["heading_fixed"] = True
@@ -228,8 +289,14 @@ class ScriptObject:
     @property
     def touching_names(self):
         self.require_actor()
-        contacts = self.runtime.contacts[self.id]
-        return [actor.name for actor in self.runtime.actors if actor.id in contacts]
+        contacts = self.runtime.contacts.get(self.id, set()) if self.available else set()
+        return self.runtime.contact_names(contacts)
+
+    async def get_touching_objects(self):
+        return await self.runtime.query_contacts(self, "objects")
+
+    async def get_touching_colors(self):
+        return await self.runtime.query_contacts(self, "colors")
 
     def validate_physics_size(self, mode, scale):
         width, height, _ = STYLES[self.kind]
@@ -237,6 +304,10 @@ class ScriptObject:
             raise ValueError("물리 객체의 크기는 무대의 가로 800, 세로 600 안에 들어가야 해요.")
 
     def queue_physics(self, kind, x=0.0, y=0.0, mode="", **fields):
+        if self.deleted:
+            return
+        if self.stopped and kind not in ("halt", "visible", "resize"):
+            return
         if len(self._physics_commands) >= 4096:
             raise RuntimeError("한 프레임에 물리 명령이 너무 많아요. 반복문에 기다리기를 넣어 주세요.")
         self._physics_commands.append({"id": self.id, "kind": kind, "x": x, "y": y, "mode": mode, **fields})
@@ -288,7 +359,7 @@ class ScriptObject:
             "id": self.id, "x": self._position[0], "y": self._position[1],
             "width": width, "height": height, "mode": self._physics,
             "mass": self._mass, "gravity": self._gravity, "visible": self._visible,
-            "heading": self._heading, "trigger": self._trigger,
+            "heading": self._heading, "trigger": self._trigger, "active": self._active,
         }
 
     @property
@@ -310,18 +381,33 @@ class ScriptObject:
         width, height, _ = STYLES[self.kind]
         return width * self._scale, height * self._scale
 
+    def collision_extents(self, heading=None):
+        width, height = self.dimensions
+        angle = math.radians(self._heading if heading is None else heading)
+        cosine, sine = abs(math.cos(angle)), abs(math.sin(angle))
+        return (cosine * width + sine * height) / 2, (sine * width + cosine * height) / 2
+
     def apply_delta(self, x=0.0, y=0.0, heading=0.0):
         self.require_actor()
+        if self.stopped:
+            return
         if x or y:
-            self._position = (
+            position = (
                 number(self._position[0] + x, "가로 위치"),
                 number(self._position[1] + y, "세로 위치"),
             )
+            if (self.runtime.remote_exchange is None and self.runtime.physics_step is None
+                    and self._physics != "없음" and self._active and self._visible and not self._trigger):
+                half_width, half_height = self.collision_extents(self._heading + heading)
+                limit_x, limit_y = max(0, 400 - half_width), max(0, 300 - half_height)
+                position = (max(-limit_x, min(limit_x, position[0])),
+                            max(-limit_y, min(limit_y, position[1])))
+            self._position = position
             self.queue_physics("move", x, y)
         self.heading = self._heading + heading
 
     async def forward(self, value=UNSET):
-        if self.is_background:
+        if self.is_background or self.stopped:
             return
 
         continuous, delta_time = EXECUTION.get()
@@ -338,7 +424,7 @@ class ScriptObject:
         if continuous:
             if not self.runtime.movement_active(MOVEMENT.get()):
                 return
-            if self.runtime.remote_exchange is not None:
+            if self.runtime.remote_exchange is not None or (MOVEMENT.get() or {}).get("source") == "update":
                 movement = MOVEMENT.get()
                 if movement is not None and movement.get("heading_fixed"):
                     self.runtime.change_rate(self, x * self._speed, y * self._speed)
@@ -350,7 +436,7 @@ class ScriptObject:
             await self.runtime.animate(self, x, y, 0, abs(value) / (MOVE_SPEED * self._speed))
 
     async def left(self, value=DEFAULT_TURN):
-        if self.is_background:
+        if self.is_background or self.stopped:
             return
 
         value = number(value, "회전 값", -1000000, 1000000)
@@ -359,7 +445,7 @@ class ScriptObject:
         if continuous:
             if not self.runtime.movement_active(MOVEMENT.get()):
                 return
-            if self.runtime.remote_exchange is not None:
+            if self.runtime.remote_exchange is not None or (MOVEMENT.get() or {}).get("source") == "update":
                 self.runtime.change_rate(self, rotation=value * self._speed)
             else:
                 self.apply_delta(heading=value * self._speed * delta_time)
@@ -372,8 +458,8 @@ class ScriptObject:
 
         await self.left(-number(value, "회전 값", -1000000, 1000000))
 
-    def flip(self, axis):
-        if self.is_background:
+    def flip(self, axis, 옵션="물리"):
+        if self.is_background or self.stopped:
             return
 
         if not isinstance(axis, str):
@@ -384,16 +470,46 @@ class ScriptObject:
             heading = -self._heading
         else:
             raise ValueError('뒤집기에는 "가로" 또는 "세로"를 넣어 주세요.')
+        if not isinstance(옵션, str):
+            raise TypeError('뒤집기 옵션에는 "물리" 또는 "모양만"을 넣어 주세요.')
+        if 옵션 not in ("물리", "모양만"):
+            raise ValueError('뒤집기 옵션에는 "물리" 또는 "모양만"을 넣어 주세요.')
 
-        # A world mirror equals reflecting the heading and flipping the drawing across it.
+        # Keep the drawing transform independent when only its appearance is mirrored.
         self._mirrored = not self._mirrored
-        self.heading = heading
+        if 옵션 == "모양만":
+            self._drawing_heading_offset = (
+                heading - self._heading - self._drawing_heading_offset
+            ) % 360
+        else:
+            self._drawing_heading_offset = -self._drawing_heading_offset % 360
+            self._heading = heading % 360
+            self._heading_revision += 1
+            self.runtime.reflect_motion(self, axis)
+        self.queue_physics("flip", int(옵션 == "물리"), mode=axis)
 
     def goto(self, x, y):
         if self.is_background:
             return
 
         self.position = (x, y)
+
+    def set_position(self, *values):
+        if self.is_background:
+            return
+
+        self.position = values[0] if len(values) == 1 else values
+
+    async def move_to(self, *values):
+        if self.is_background or self.stopped:
+            return
+
+        target = position_pair(values[0] if len(values) == 1 else values)
+        x, y = target[0] - self._position[0], target[1] - self._position[1]
+        if x == 0 and y == 0:
+            return
+        duration = math.hypot(x, y) / (MOVE_SPEED * self._speed)
+        await self.runtime.animate(self, x, y, 0, duration)
 
     def look(self, *values):
         if self.is_background:
@@ -409,6 +525,7 @@ class ScriptObject:
             raise TypeError("바라보기에는 각도 하나 또는 가로·세로 위치를 넣어 주세요.")
 
         # At a vertical heading either pose is equally upright, so keep the current one.
+        self._drawing_heading_offset = 0.0
         if self._heading not in (90, 270):
             self._mirrored = 90 < self._heading < 270
 
@@ -435,6 +552,45 @@ class ScriptObject:
             return
 
         self.visible = value
+
+    def next_costume(self):
+        self.set_costume((self.costume_index + 1) % len(self.costumes))
+
+    def set_costume(self, index):
+        if type(index) is not int:
+            raise TypeError("모양 인덱스에는 0부터 시작하는 정수를 넣어 주세요.")
+        if not 0 <= index < len(self.costumes):
+            raise ValueError(f"모양 인덱스에는 0~{len(self.costumes) - 1}의 정수를 넣어 주세요.")
+        costume = self.costumes[index]
+        kind = costume["kind"]
+        if self.is_background:
+            self.background = kind
+        else:
+            width, height, _ = STYLES[kind]
+            if self._physics == "물리" and (width * self._scale > 800 or height * self._scale > 600):
+                raise ValueError("물리 객체의 크기는 무대 안에 들어가야 해요.")
+            self.queue_physics("resize", width * self._scale, height * self._scale)
+        self.costume_index = index
+        self.kind = kind
+        self.image = costume["image"]
+
+    def stamp(self):
+        if self.is_background or not self._visible:
+            return
+        if len(self.runtime.stamps) >= 2048:
+            raise RuntimeError("도장은 2048개까지 찍을 수 있어요. 모든_도장_지우기로 지워 주세요.")
+        stamp = self.snapshot()
+        stamp.update(id=f"stamp-{len(self.runtime.stamps)}", label="", speech="")
+        self.runtime.stamps.append(stamp)
+
+    def clear_stamps(self):
+        self.runtime.stamps.clear()
+
+    def stop_script(self):
+        self.runtime.request_stop(self)
+
+    def stop_all(self):
+        self.runtime.request_stop()
 
     def say(self, *messages, 시간=UNSET):
         message = " ".join(str(part) for part in messages)
@@ -479,12 +635,15 @@ class ScriptObject:
         return {
             "앞으로": self.forward, "왼쪽으로돌기": self.left,
             "오른쪽으로돌기": self.right, "좌표로": self.goto,
+            "위치_정하기": self.set_position, "위치로_가기": self.move_to,
             "바라보기": self.look, "속도_변경": self.change_speed,
             "크기_바꾸기": self.change_scale, "크기_정하기": self.set_scale,
             "가시성_설정": self.set_visible, "말하기": self.say,
             "기다리기": self.runtime.wait, "객체_구하기": self.runtime.object_of,
             "랜덤": random_integer, "각도로": vector_angle,
             "누른_키들_가져오기": self.runtime.pressed_keys,
+            "닿은_객체_리스트_가져오기": self.get_touching_objects,
+            "닿은_색_리스트_가져오기": self.get_touching_colors,
             "위치_구하기": self.runtime.position_of,
             "방향_구하기": self.runtime.heading_of,
             "물리_설정": self.set_physics, "무게_설정": self.set_mass, "중력_설정": self.set_gravity,
@@ -492,16 +651,23 @@ class ScriptObject:
             "이름_정하기": self.set_name,
             "왼쪽_돌기": self.left, "오른쪽_돌기": self.right,
             "뒤집기": self.flip,
+            "다음_모양으로": self.next_costume, "모양_바꾸기": self.set_costume,
+            "도장_찍기": self.stamp, "모든_도장_지우기": self.clear_stamps,
+            "멈추기": self.stop_script, "모두_멈추기": self.stop_all,
+            "방송하기": self.runtime.broadcast,
+            "활성화_설정하기": self.set_active, "복제하기": self.clone,
+            "삭제하기": self.delete,
         }
 
     def snapshot(self):
         width, height = self.dimensions
         return {
-            "id": self.id, "kind": self.kind,
+            "id": self.id, "kind": self.kind, "image": self.image,
             "x": self._position[0], "y": self._position[1],
             "width": width, "height": height, "heading": self._heading,
-            "color": STYLES[self.kind][2], "visible": self._visible,
+            "color": STYLES[self.kind][2], "visible": self._visible, "active": self._active,
             # The renderer flips in the rotated sprite frame.
             "flipHorizontal": False, "flipVertical": self._mirrored,
+            "drawingHeadingOffset": self._drawing_heading_offset,
             "label": self.name, "speech": self.speech,
         }

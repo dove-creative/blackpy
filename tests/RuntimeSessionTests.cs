@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.IO;
 using System.Threading.Tasks;
 using BlackThunder.BlackPy;
 using NUnit.Framework;
@@ -152,6 +154,62 @@ namespace BlackThunder.BlackPy.Tests
             Assert.That(failed.Error, Does.Contain("실행 명령 오류"));
             await session.StopAsync();
             Assert.That((await session.RunAsync()).Status, Is.EqualTo("running"));
+        }
+
+        [Test]
+        public async Task StopKeepsCleanupExchangesAliveAndFreezesMotionUntilPythonExits()
+        {
+            using var directory = new ProjectTestDirectory();
+            var python = ProjectTestDirectory.PassivePython(await PythonCommand.ResolveAsync(),
+                "import time, pathlib\nwhile not pathlib.Path('finish').exists(): time.sleep(0.01)");
+            await using var session = new RuntimeSession(directory.Path, python, "http://127.0.0.1:1", "test-token");
+            await session.ConnectAsync();
+            var running = await session.RunAsync();
+            var request = Exchange(running.RunId!);
+            request.Commands = new[]
+            {
+                new SimulationCommand { Id = "actor-1", Kind = "motion", Token = "move", X = 100, Duration = 10 },
+            };
+            await session.ExchangeAsync(request);
+            var stopping = session.StopAsync();
+            var state = await session.GetStateAsync();
+            Assert.That(state.Status, Is.EqualTo("stopped"));
+            Assert.That(stopping.IsCompleted, Is.False);
+            var stoppedX = state.Scene.Sprites[0].X;
+            var rejected = Assert.ThrowsAsync<BlackPyException>(async () =>
+                await session.InputAsync(new InputRequest { RunId = running.RunId!, Kind = "keydown", Key = "a" }));
+            Assert.That(rejected!.StatusCode, Is.EqualTo(409));
+            Assert.That((await session.GetSourceAsync(running.RunId!)).Project.Actors, Has.Length.EqualTo(1));
+
+            request.Sequence++;
+            request.Commands = Array.Empty<SimulationCommand>();
+            request.Scene.Sprites[0].Speech = "정리 완료";
+            var result = await session.ExchangeAsync(request);
+            Assert.That(result.StopRequested, Is.True);
+            Assert.That(result.Completed, Does.Contain("move"));
+            await Task.Delay(50);
+            state = await session.GetStateAsync();
+            Assert.That(state.Scene.Sprites[0].X, Is.EqualTo(stoppedX));
+            Assert.That(state.Scene.Sprites[0].Speech, Is.EqualTo("정리 완료"));
+            File.WriteAllText(Path.Combine(directory.Path, "finish"), "");
+            state = await stopping.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.That(state.Status, Is.EqualTo("stopped"));
+            Assert.That(state.Scene.Sprites[0].Speech, Is.EqualTo("정리 완료"));
+        }
+
+        [Test]
+        public async Task StopHasABoundedFallbackWhenPythonDoesNotCooperate()
+        {
+            using var directory = new ProjectTestDirectory();
+            var python = ProjectTestDirectory.PassivePython(await PythonCommand.ResolveAsync());
+            await using var session = new RuntimeSession(directory.Path, python, "http://127.0.0.1:1", "test-token");
+            await session.ConnectAsync();
+            var running = await session.RunAsync();
+            var clock = Stopwatch.StartNew();
+            var stopped = await session.StopAsync().WaitAsync(TimeSpan.FromSeconds(6));
+            Assert.That(stopped.Status, Is.EqualTo("stopped"));
+            Assert.That(clock.Elapsed.TotalSeconds, Is.InRange(2.5, 6));
+            Assert.ThrowsAsync<BlackPyException>(async () => await session.GetSourceAsync(running.RunId!));
         }
 
         private static SimulationExchangeRequest Exchange(string runId) => new()

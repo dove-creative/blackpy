@@ -46,8 +46,8 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_file_states_are_isolated_and_globals_are_shared(self):
         runtime = await self.prepare(
-            '점수 = 1\ndef 시작():\n    위치 = (20, 30)\n    크기 += 1\n    속도 *= 2\n',
-            other_source='점수 = 9\ndef 시작():\n    위치 = (300, 40)\n',
+            '점수 = 1\ndef 시작했을_때():\n    위치 = (20, 30)\n    크기 += 1\n    속도 *= 2\n',
+            other_source='점수 = 9\ndef 시작했을_때():\n    위치 = (300, 40)\n',
         )
         runtime.start()
         await settle()
@@ -70,7 +70,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_nested_helpers_and_builtin_calls(self):
         runtime = await self.prepare(
-            '결과 = []\ndef 시작():\n'
+            '결과 = []\ndef 시작했을_때():\n'
             '    def 두배(값):\n        return 값 * 2\n'
             '    for 값 in range(3):\n        결과.append(두배(값))\n'
             '    결과.append(sum(x for x in range(3)))\n',
@@ -82,7 +82,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(runtime.error)
 
     async def test_normal_statements_wait_for_motion(self):
-        runtime = await self.prepare('def 시작():\n    앞으로(100)\n    말하기("완료")\n')
+        runtime = await self.prepare('def 시작했을_때():\n    앞으로(100)\n    말하기("완료")\n')
         runtime.start()
         await settle()
         await tick(runtime, 0.25)
@@ -92,8 +92,8 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_actors_advance_together_before_following_statements(self):
         runtime = await self.prepare(
-            'def 시작():\n    앞으로(100)\n    말하기("고양이 도착")\n',
-            other_source='def 시작():\n    앞으로(100)\n    말하기("자동차 도착")\n',
+            'def 시작했을_때():\n    앞으로(100)\n    말하기("고양이 도착")\n',
+            other_source='def 시작했을_때():\n    앞으로(100)\n    말하기("자동차 도착")\n',
         )
         runtime.start()
         await settle()
@@ -176,7 +176,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(runtime.held_keys)
         self.assertIsNone(runtime.pointer_target)
 
-    async def test_contact_lists_enter_hold_exit_and_hide(self):
+    async def test_contact_enter_exit_are_names_and_hold_is_a_list(self):
         runtime = await self.prepare(
             '기록 = []\ndef 닿았을_때(목록):\n    기록.append(("시작", 목록))\n'
             'def 닿는_중(목록):\n    기록.append(("중", 목록))\n'
@@ -190,8 +190,8 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         runtime.actors[1].visible = False
         await tick(runtime)
         self.assertEqual(runtime.actors[0].namespace["기록"], [
-            ("시작", ["자동차"]), ("중", ["자동차"]),
-            ("중", ["자동차"]), ("끝", ["자동차"]),
+            ("시작", "자동차"), ("중", ["자동차"]),
+            ("중", ["자동차"]), ("끝", "자동차"),
         ],)
 
     async def test_contact_end_is_not_continuous_motion(self):
@@ -207,7 +207,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_infinite_loop_yields_and_cancels(self):
         runtime = await self.prepare(
-            '횟수 = 0\ndef 시작():\n    global 횟수\n'
+            '횟수 = 0\ndef 시작했을_때():\n    global 횟수\n'
             '    while True:\n        횟수 += 1\n'
             'def 키_누름(키):\n    말하기("입력")\n',
         )
@@ -228,7 +228,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
             await tick(runtime, 0.1)
 
     async def test_error_preserves_original_file_line_and_source(self):
-        runtime = await self.prepare('def 시작():\n    말하기("전")\n    1 / 0\n')
+        runtime = await self.prepare('def 시작했을_때():\n    말하기("전")\n    1 / 0\n')
         runtime.start()
         await settle()
         await tick(runtime, 1)
@@ -239,17 +239,17 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("1 / 0", linecache.getline(student[-1].filename, 3))
 
     async def test_reserved_parameter_and_readonly_name_have_clear_errors(self):
-        runtime = make_runtime('def 시작(위치):\n    pass\n')
+        runtime = make_runtime('def 시작했을_때(위치):\n    pass\n')
         with self.assertRaisesRegex(SyntaxError, "함수 입력값"):
             await runtime.initialize()
-        runtime = await self.prepare('def 시작():\n    이름 = "다른 이름"\n')
+        runtime = await self.prepare('def 시작했을_때():\n    이름 = "다른 이름"\n')
         runtime.start()
         await settle()
         self.assertIsInstance(runtime.error, ValueError)
 
     async def test_annotated_state_assignment_and_unpacking(self):
         runtime = await self.prepare(
-            'def 시작():\n    위치: tuple = (10, 20)\n'
+            'def 시작했을_때():\n    위치: tuple = (10, 20)\n'
             '    크기, 속도 = (2, 3)\n    global 방향\n    방향 = 90\n',
         )
         runtime.start()
@@ -262,8 +262,8 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
     async def test_ambiguous_reserved_bindings_are_rejected(self):
         for source in (
             '값 = lambda 위치: 위치\n',
-            'def 시작():\n    if (속도 := 2):\n        pass\n',
-            'def 시작():\n    try:\n        1 / 0\n    except Exception as 크기:\n        pass\n',
+            'def 시작했을_때():\n    if (속도 := 2):\n        pass\n',
+            'def 시작했을_때():\n    try:\n        1 / 0\n    except Exception as 크기:\n        pass\n',
         ):
             with self.subTest(source=source):
                 runtime = make_runtime(source)
@@ -275,7 +275,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(name=name):
                 runtime = make_runtime(background_source=(
                     f'def {name}(목록):\n    raise RuntimeError("호출 안 함")\n'
-                    'def 시작():\n    말하기("계속 실행")\n'
+                    'def 시작했을_때():\n    말하기("계속 실행")\n'
                 ),)
                 self.addAsyncCleanup(runtime.close)
                 await runtime.initialize()
@@ -290,7 +290,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
             actor_source='def 알리기(내용):\n    말하기(내용, 시간=None)\n',
             background_source=(
                 '앞으로(100)\n오른쪽_돌기(90)\n'
-                'def 시작():\n    앞으로(100)\n    말하기("기다려요")\n'
+                'def 시작했을_때():\n    앞으로(100)\n    말하기("기다려요")\n'
                 '    기다리기(0.1)\n    크기_정하기(2)\n'
                 '    객체_구하기("고양이").알리기("끝")\n    말하기("완료")\n'
                 'def 키_누름_중(키):\n    앞으로(200)\n'
@@ -347,7 +347,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_timed_initialization_commands_fail_instead_of_hanging(self):
         for source in ('값 = 기다리기(1)\n', '값 = 앞으로(100)\n',
-                       'def 시작(값=기다리기(1)):\n    pass\n',):
+                       'def 시작했을_때(값=기다리기(1)):\n    pass\n',):
             with self.subTest(source=source):
                 runtime = make_runtime(source)
                 with self.assertRaisesRegex(RuntimeError, "함수 안"):
@@ -367,7 +367,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
             'if True:\n    기록.append("if")\n'
             'for 값 in range(2):\n    기록.append("for")\n'
             'while True:\n    pass\n'
-            'def 시작():\n    기록.append(math.floor(1.5))\n',
+            'def 시작했을_때():\n    기록.append(math.floor(1.5))\n',
             background_source='말하기("배경 밖", 시간=None)\n',
         )
         actor = runtime.actors[0]
@@ -381,14 +381,14 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(runtime.error)
 
     async def test_top_level_class_and_async_def_are_still_rejected(self):
-        for source in ('class 고양이:\n    pass\n', 'async def 시작():\n    pass\n'):
+        for source in ('class 고양이:\n    pass\n', 'async def 시작했을_때():\n    pass\n'):
             with self.subTest(source=source):
                 runtime = make_runtime(source)
                 with self.assertRaises(SyntaxError):
                     await runtime.initialize()
 
     async def test_finite_start_finishes_and_keeps_final_scene(self):
-        runtime = make_runtime('def 시작():\n    말하기("완료")\n')
+        runtime = make_runtime('def 시작했을_때():\n    말하기("완료")\n')
         scenes = []
 
         class Transport:

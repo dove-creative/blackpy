@@ -5,7 +5,7 @@ import { TestHost, pause } from "./TestHost.mjs";
 test("closing the final browser exits the host and its Python descendants", { timeout: 20000 }, async t => {
     const host = await new TestHost().open();
     t.after(() => host.close());
-    await host.write('import subprocess\nimport sys\ndef 시작():\n' +
+    await host.write('import subprocess\nimport sys\ndef 시작했을_때():\n' +
         '    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])\n' +
         '    print("CHILD_PID", child.pid)\n    while True:\n        기다리기(1)\n',);
     await host.run();
@@ -38,7 +38,7 @@ test("a browser refresh cancels pending host shutdown while retaining the stoppe
 }, async t => {
     const host = await new TestHost().open();
     t.after(() => host.close());
-    await host.write('def 시작():\n    위치 = (70, 20)\n    print("장면 준비")\n\n' +
+    await host.write('def 시작했을_때():\n    위치 = (70, 20)\n    print("장면 준비")\n\n' +
         'def 자신_클릭():\n    pass\n',);
     await host.run();
     await host.wait(() => host.sprite()?.x === 70 && host.text().includes("장면 준비"), "scene preparation");

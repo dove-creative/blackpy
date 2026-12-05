@@ -13,6 +13,21 @@ namespace BlackThunder.BlackPy
         public SimulationCommand[] Commands { get; set; } = Array.Empty<SimulationCommand>();
         public string[] AcknowledgedCompletions { get; set; } = Array.Empty<string>();
         public long ContactAck { get; set; }
+        public SimulationQuery[] Queries { get; set; } = Array.Empty<SimulationQuery>();
+    }
+
+    public class SimulationQuery
+    {
+        public string Id { get; set; } = "";
+        public string ActorId { get; set; } = "";
+        public string Kind { get; set; } = "";
+    }
+
+    public class SimulationQueryResult
+    {
+        public string Id { get; set; } = "";
+        public string[] Values { get; set; } = Array.Empty<string>();
+        public string? Error { get; set; }
     }
 
     public class SimulationCommand : PhysicsCommand
@@ -47,7 +62,11 @@ namespace BlackThunder.BlackPy
         public InputEvent[] Events { get; set; } = Array.Empty<InputEvent>();
         public Dictionary<string, long> Keys { get; set; } = new(StringComparer.Ordinal);
         public string? PointerId { get; set; }
+        public double MouseX { get; set; }
+        public double MouseY { get; set; }
+        public bool StopRequested { get; set; }
         public long KeyboardGeneration { get; set; }
         public long PointerGeneration { get; set; }
+        public SimulationQueryResult[] Queries { get; set; } = Array.Empty<SimulationQueryResult>();
     }
 }

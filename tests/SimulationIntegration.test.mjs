@@ -68,7 +68,7 @@ test("gravity and an ordinary move advance while Python is blocked in native cod
     const background = blockOnFirstMotion(2, [
         { id: "actor-2", kind: "teleport", x: 200, y: 180 }, { id: "actor-2", kind: "stop" },
     ],);
-    await host.write('def 시작():\n    앞으로(600)\n    print("MOVE_DONE", 위치[0])\n', "", background, project);
+    await host.write('def 시작했을_때():\n    앞으로(600)\n    print("MOVE_DONE", 위치[0])\n', "", background, project);
     const observation = observeBlocking();
     const { frames } = observation;
     try {
@@ -151,7 +151,7 @@ script_runtime.remote_exchange = slow_exchange
 `;
     const project = defaultProject();
     Object.assign(project.actors[0], { physics: "없음", x: -250 });
-    await host.write('def 시작():\n    앞으로(500)\n\ndef 키_누름(키):\n    pass\n', "",
+    await host.write('def 시작했을_때():\n    앞으로(500)\n\ndef 키_누름(키):\n    pass\n', "",
         `_ = exec(${JSON.stringify(probe)}, {"script_runtime": 말하기.__self__.runtime})\n`, project,);
     await host.run();
     await host.wait(() => host.sprite()?.x > -240, "slow Python starts the independent move");
@@ -176,9 +176,9 @@ test("contact enter and exit are retained when both occur during a Python stall"
     project.actors[0].x = -200;
     project.actors[1].x = 0;
     project.actors[1].trigger = true;
-    const cat = 'def 시작():\n    앞으로(400)\n' +
-        '\ndef 닿았을_때(목록):\n    print("CONTACT_ENTER", 목록, flush=True)\n' +
-        '\ndef 닿는_중_종료(목록):\n    print("CONTACT_EXIT", 목록, flush=True)\n';
+    const cat = 'def 시작했을_때():\n    앞으로(400)\n' +
+        '\ndef 닿았을_때(상대):\n    print("CONTACT_ENTER", 상대, flush=True)\n' +
+        '\ndef 닿는_중_종료(상대):\n    print("CONTACT_EXIT", 상대, flush=True)\n';
     await host.write(cat, "", blockOnFirstMotion(3), project);
     const observation = observeBlocking();
     try {
@@ -196,8 +196,8 @@ test("contact enter and exit are retained when both occur during a Python stall"
         observation.close();
     }
     const text = host.text();
-    assert.match(text, /CONTACT_ENTER \['자동차'\]/);
-    assert.match(text, /CONTACT_EXIT \['자동차'\]/);
+    assert.match(text, /CONTACT_ENTER 자동차/);
+    assert.match(text, /CONTACT_EXIT 자동차/);
     assert.equal(text.match(/CONTACT_ENTER/g)?.length, 1);
     assert.equal(text.match(/CONTACT_EXIT/g)?.length, 1);
     assert.ok(text.indexOf("CONTACT_ENTER") < text.indexOf("CONTACT_EXIT"));

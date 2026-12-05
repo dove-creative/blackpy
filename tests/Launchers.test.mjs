@@ -6,7 +6,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { TestHost, executable, distributionRoot, toolRoot, wheelPath } from "./TestHost.mjs";
 
-const names = ["01-movement", "02-keyboard", "03-click", "04-object-calls", "05-contact", "06-physics", "07-display"];
+const names = ["01-movement", "02-keyboard", "03-click", "04-object-calls", "05-contact", "06-physics",
+    "07-display", "08-stamp"];
 const basePython = process.env.PYTHON_EXE || "python";
 const environment = { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" };
 const invoke = (executable, args, options = {}) => execFileSync(executable, args, {
@@ -71,8 +72,8 @@ test("sample launchers require an installed package throughout install and unins
                 const metadata = await host.request("/api/project");
                 assert.equal(metadata.status, 200);
                 assert.deepEqual(metadata.body.actors, expected.actors.map(actor => ({
-                    heading: 0, scale: 1, speed: 1, visible: true, physics: "충돌만", trigger: false,
-                    mass: 1, gravity: 1, ...actor,
+                    x: 0, y: 0, heading: 0, scale: 1, speed: 1, visible: true, physics: "충돌만", trigger: false,
+                    mass: 1, gravity: 1, active: true, ...actor,
                 }),),);
                 assert.equal(metadata.body.background.kind, expected.background.kind);
                 await host.run();

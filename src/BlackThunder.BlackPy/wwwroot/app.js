@@ -33,7 +33,7 @@
         error: "코드를 확인해 주세요",
     };
 
-    let state = { status: "ready", runId: null, error: null, scene: null };
+    let state = { status: "ready", runId: null, preparationId: null, error: null, scene: null };
     let socket = null;
     let connected = false;
     let receivedSnapshot = false;
@@ -49,6 +49,7 @@
     let capturedPointer = null;
     let project = null;
     let projectImages = new Map();
+    let preparedAssets = null;
     let selectedCategory = "events";
     let lookupName = "고양이";
     let positionSummary = "";
@@ -57,6 +58,12 @@
     let pointerPosition = { x: 0, y: 0 };
     let displayPrompt = 0;
     const heldKeys = new Map();
+    const heldPointerButtons = new Set();
+    const ignoredPointerButtons = new Set();
+    const pointerButtons = [
+        { mask: 1, name: "왼쪽" },
+        { mask: 2, name: "오른쪽" },
+    ];
     const inputQueue = new window.BlackPyInput.InputQueue(sendInput, message => {
         heldKeys.clear();
         clearPointerCapture();
@@ -153,7 +160,7 @@
             updatePosition();
             updateControls();
             requestDraw();
-            void loadImages(body, request);
+            void loadImages(body, request, state.preparationId);
         } catch (error) {
             if (request !== projectRequest) return;
             actionNotice = error instanceof Error ? error.message : "프로젝트를 확인해 주세요.";
@@ -161,14 +168,19 @@
         }
     }
 
-    async function loadImages(definition, request) {
-        const names = [...new Set([definition.background?.image, ...definition.actors.map(actor => actor.image)]
-            .filter(name => typeof name === "string" && name.length > 0),),];
+    async function loadImages(definition, request, preparationId = null) {
+        const objects = [definition.background, ...definition.actors];
+        const names = [...new Set(objects.flatMap(object => [
+            object?.image, ...(object?.costumes || []).map(costume => costume.image),
+        ]).filter(name => typeof name === "string" && name.length > 0)),];
         const loaded = new Map();
 
         await Promise.all(names.map(async name => {
             try {
-                const response = await fetch(`/api/image?name=${encodeURIComponent(name)}`,
+                const query = new URLSearchParams({ name });
+                if (preparationId) query.set("preparationId", preparationId);
+                const route = preparationId ? "/api/color-assets/image" : "/api/image";
+                const response = await fetch(`${route}?${query}`,
                     { headers: { "X-Playground-Token": token } },);
                 if (!response.ok) {
                     const body = await response.json().catch(() => ({}));
@@ -202,10 +214,21 @@
             if (entry) actors.set(`actor-${index + 1}`, entry.image);
         },);
         return {
+            byName: new Map([...projectImages].map(([name, entry]) => [name, entry.image])),
             backgroundKind: project?.background?.kind || "plain",
             background: projectImages.get(project?.background?.image)?.image || null,
             actors,
         };
+    }
+
+    function adoptPreparedAssets() {
+        if (!preparedAssets || preparedAssets.preparationId !== state.preparationId) return false;
+        projectRequest++;
+        for (const entry of projectImages.values()) URL.revokeObjectURL(entry.url);
+        project = preparedAssets.project;
+        projectImages = preparedAssets.images;
+        preparedAssets = null;
+        return true;
     }
 
     function renderPalette() {
@@ -447,29 +470,56 @@
             }
             return;
         }
-        if (!inputRunId || event.button !== 0 || capturedPointer !== null) return;
+        if (!inputRunId || (event.button !== 0 && event.button !== 2) || capturedPointer !== null) return;
         const point = pointerPoint(event);
         if (!point) return;
 
         event.preventDefault();
         pointerPosition = point;
-        if (inputQueue.enqueue({ kind: "pointerdown", button: "왼쪽", ...point })) {
-            capturedPointer = event.pointerId;
-            canvas.setPointerCapture(event.pointerId);
+        capturedPointer = event.pointerId;
+        canvas.setPointerCapture(event.pointerId);
+        updatePointerButtons(event);
+    }
+
+    function updatePointerButtons(event, allowPress = true) {
+        // Chorded mouse presses/releases arrive as pointermove while another button is held.
+        for (const button of pointerButtons) {
+            const down = (event.buttons & button.mask) !== 0;
+            if (!down) ignoredPointerButtons.delete(button.name);
+            else if (ignoredPointerButtons.has(button.name)) continue;
+            if (down === heldPointerButtons.has(button.name)) continue;
+
+            if (down && !allowPress) {
+                ignoredPointerButtons.add(button.name);
+                continue;
+            }
+
+            const kind = down ? "pointerdown" : "pointerup";
+            if (!inputQueue.enqueue({ kind, button: button.name, ...pointerPosition })) {
+                clearPointerCapture();
+                return;
+            }
+
+            if (down) heldPointerButtons.add(button.name);
+            else heldPointerButtons.delete(button.name);
         }
+
+        if (!heldPointerButtons.size) clearPointerCapture();
     }
 
     function releasePointer(event) {
         if (capturedPointer === null || capturedPointer !== event.pointerId) return;
         event.preventDefault();
         pointerPosition = pointerPoint(event) || pointerPosition;
-        inputQueue.enqueue({ kind: "pointerup", button: "왼쪽", ...pointerPosition });
+        updatePointerButtons(event);
         clearPointerCapture();
     }
 
     function clearPointerCapture() {
         const pointer = capturedPointer;
         capturedPointer = null;
+        heldPointerButtons.clear();
+        ignoredPointerButtons.clear();
         if (pointer !== null && canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
     }
 
@@ -518,6 +568,7 @@
         state = {
             status: message.status,
             runId: message.runId,
+            preparationId: message.preparationId || null,
             error: typeof message.error === "string" ? message.error : null,
             scene: message.scene?.active === true ? message.scene : null,
         };
@@ -534,6 +585,7 @@
             renderOutput(message.output, newRun);
         }
 
+        const adoptedAssets = newRun && adoptPreparedAssets();
         updateLookupName();
         updatePosition();
         sceneMessage.hidden = state.scene === null || !state.scene.message;
@@ -546,7 +598,7 @@
         canvas.setAttribute("aria-label", state.scene
             ? `움직이는 놀이 무대. ${sceneText}`
             : "캐릭터를 움직이는 무대. 가운데가 원점이며 오른쪽과 위쪽이 양수입니다.",);
-        if (newRun) void loadProject();
+        if (newRun && !adoptedAssets) void loadProject();
         updateControls();
         requestDraw();
     }
@@ -584,9 +636,20 @@
         updateControls();
 
         try {
+            let requestBody;
+            if (action !== "stop") {
+                actionNotice = "그림을 준비하고 있어요.";
+                updateControls();
+                preparedAssets?.dispose();
+                preparedAssets = await window.BlackPyColorAssets.prepare(token);
+                if (leavingPage || !connected || !receivedSnapshot)
+                    throw new Error("웹 화면 연결을 확인한 뒤 다시 시작해 주세요.");
+                requestBody = JSON.stringify({ preparationId: preparedAssets.preparationId });
+            }
             const response = await fetch(`/api/${action}`, {
                 method: "POST",
-                headers: { "X-Playground-Token": token },
+                headers: { "Content-Type": "application/json", "X-Playground-Token": token },
+                body: requestBody,
             },);
             const body = await response.json().catch(() => ({}));
 
@@ -598,8 +661,12 @@
                 applyState(body);
             }
 
-            if (action !== "stop") await loadProject();
+            if (body.runId === state.runId && body.preparationId === state.preparationId)
+                adoptPreparedAssets();
+            actionNotice = "";
         } catch (error) {
+            preparedAssets?.dispose();
+            preparedAssets = null;
             actionNotice = error instanceof Error ? error.message : "연결을 확인해 주세요.";
         } finally {
             requestPending = false;
@@ -713,16 +780,17 @@
     canvas.addEventListener("lostpointercapture", () => {
         if (capturedPointer !== null) releaseInput();
     },);
-    canvas.addEventListener("contextmenu", event => {
-        if (inputRunId) event.preventDefault();
-    },);
+    canvas.addEventListener("contextmenu", event => event.preventDefault());
     canvas.addEventListener("pointermove", event => {
         if (!inputRunId) return;
         const point = pointerPoint(event);
-        if (!point) return;
 
-        pointerPosition = point;
-        inputQueue.enqueue({ kind: "pointermove", ...point });
+        if (point) {
+            pointerPosition = point;
+            inputQueue.enqueue({ kind: "pointermove", ...point });
+        }
+
+        if (capturedPointer === event.pointerId) updatePointerButtons(event, Boolean(point));
     },);
     canvas.addEventListener("keydown", pressKey);
     canvas.addEventListener("focus", updateInput);
@@ -741,6 +809,8 @@
         textInput.update(null, null);
         displayInput.update(null, null);
         leavingPage = true;
+        preparedAssets?.dispose();
+        preparedAssets = null;
         clearTimeout(reconnectTimer);
         socket?.close();
     },);

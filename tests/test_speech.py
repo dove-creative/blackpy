@@ -26,7 +26,7 @@ class SpeechTests(unittest.IsolatedAsyncioTestCase):
     async def test_default_speech_waits_one_second_then_clears(self):
         source = (
             "기록 = []\n"
-            "def 시작():\n"
+            "def 시작했을_때():\n"
             '    말하기("안녕")\n'
             '    기록.append("끝")\n'
         )
@@ -74,10 +74,10 @@ class SpeechTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_timed_speech_does_not_block_other_events_or_actors(self):
         runtime, actor = await self.prepare(
-            '기록 = []\ndef 시작():\n    말하기("잠깐", 시간=0.5)\n'
+            '기록 = []\ndef 시작했을_때():\n    말하기("잠깐", 시간=0.5)\n'
             '    기록.append("끝")\n'
             'def 자신_클릭():\n    기록.append("클릭")\n',
-            other_source='def 시작():\n    앞으로(100)\n    말하기("도착", 시간=None)\n',
+            other_source='def 시작했을_때():\n    앞으로(100)\n    말하기("도착", 시간=None)\n',
         )
         runtime.start()
         await settle()
@@ -98,7 +98,7 @@ class SpeechTests(unittest.IsolatedAsyncioTestCase):
             for replacement in ("처음 말", "새로운 말"):
                 with self.subTest(background=background, text=replacement):
                     runtime, target = await self.prepare(
-                        'def 시작():\n    말하기("처음 말", 시간=0.5)\n'
+                        'def 시작했을_때():\n    말하기("처음 말", 시간=0.5)\n'
                         "def 키_누름(내용):\n    말하기(내용, 시간=None)\n",
                         background,
                     )
@@ -118,7 +118,7 @@ class SpeechTests(unittest.IsolatedAsyncioTestCase):
         for background in (False, True):
             with self.subTest(background=background):
                 runtime, target = await self.prepare(
-                    'def 시작():\n    말하기("앞의 말", 시간=0.5)\n'
+                    'def 시작했을_때():\n    말하기("앞의 말", 시간=0.5)\n'
                     'def 자신_클릭():\n    말하기("뒤의 말", 시간=0.75)\n',
                     background,
                 )
@@ -161,7 +161,7 @@ class SpeechTests(unittest.IsolatedAsyncioTestCase):
     async def test_positional_values_and_none_time_stay_visible(self):
         runtime, target = await self.prepare(
             '기록 = []\n'
-            'def 시작():\n    말하기("점수", 1.5, True, None, 시간=None)\n'
+            'def 시작했을_때():\n    말하기("점수", 1.5, True, None, 시간=None)\n'
             '    기록.append("바로 다음 줄")\n',
         )
         runtime.start()
@@ -177,7 +177,7 @@ class SpeechTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(background=background):
                 runtime, target = await self.prepare(
                     '기록 = []\n'
-                    'def 시작():\n    말하기("남은 말", 시간=None)\n'
+                    'def 시작했을_때():\n    말하기("남은 말", 시간=None)\n'
                     '    말하기()\n    기록.append("끝")\n',
                     background,
                 )
@@ -191,7 +191,7 @@ class SpeechTests(unittest.IsolatedAsyncioTestCase):
         for background in (False, True):
             with self.subTest(background=background):
                 runtime, target = await self.prepare(
-                    'def 시작():\n    말하기("잠깐", 시간=0.0)\n'
+                    'def 시작했을_때():\n    말하기("잠깐", 시간=0.0)\n'
                     '    말하기("다음 줄", 시간=None)\n',
                     background,
                 )
@@ -308,7 +308,7 @@ class SpeechTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stop_cancels_long_speech_without_affecting_a_new_run(self):
         runtime, target = await self.prepare(
-            'def 시작():\n    말하기("기다림", 시간=3600)\n'
+            'def 시작했을_때():\n    말하기("기다림", 시간=3600)\n'
             '    말하기("실행되면 안 되는 말")\n',
         )
         runtime.start()
@@ -323,7 +323,7 @@ class SpeechTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(task.cancelled() for task in tasks))
 
         fresh, fresh_target = await self.prepare(
-            'def 시작():\n    말하기("새 실행", 시간=None)\n',
+            'def 시작했을_때():\n    말하기("새 실행", 시간=None)\n',
         )
         fresh.start()
         await settle()

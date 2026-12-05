@@ -22,7 +22,7 @@ on:
       expected_version:
         description: Exact package version to validate or publish
         required: true
-        default: 0.1.8
+        default: 0.2.3
         type: string
       publish:
         description: Publish the tested Windows wheel to PyPI
@@ -119,7 +119,7 @@ jobs:
         run: ./scripts/Publish.ps1
 
       - name: Run runtime integration and browser lifetime tests
-        run: node --test tests/Integration.test.mjs tests/EventIntegration.test.mjs tests/PhysicsIntegration.test.mjs tests/SimulationIntegration.test.mjs tests/TextInputIntegration.test.mjs tests/BrowserLifetime.test.mjs
+        run: node --test tests/Integration.test.mjs tests/EventIntegration.test.mjs tests/PhysicsIntegration.test.mjs tests/SimulationIntegration.test.mjs tests/TextInputIntegration.test.mjs tests/BrowserLifetime.test.mjs tests/FeaturesIntegration.test.mjs tests/LifecycleIntegration.test.mjs tests/WallIntegration.test.mjs tests/ColorQueryIntegration.test.mjs tests/PositionCommandsIntegration.test.mjs
 
       - name: Run sample behavior tests
         run: node --test tests/Samples.test.mjs

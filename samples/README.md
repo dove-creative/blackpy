@@ -1,12 +1,12 @@
 # BlackPy 실행 예제
 
-캐릭터별 Python 파일로 이동·입력·객체 함수 호출·접촉·물리를 직접 확인하는 작은 프로젝트 모음이다.
+캐릭터별 Python 파일로 이동·입력·객체 함수 호출·접촉·물리·도장을 직접 확인하는 작은 프로젝트 모음이다.
 
 ## 실행
 
-Windows x64와 Python 3.10 이상이 필요하다. 사용할 Python 환경에 BlackPy 0.1.3을 설치하거나 갱신한 뒤 저장소 루트에서 예제를 연다. 설치는 Python 환경마다 한 번 수행하며 모든 샘플이 같은 설치를 사용한다.
+Windows x64와 Python 3.10 이상이 필요하다. 사용할 Python 환경에 BlackPy 0.2.0 이상을 설치하거나 갱신한 뒤 저장소 루트에서 예제를 연다. 설치는 Python 환경마다 한 번 수행하며 모든 샘플이 같은 설치를 사용한다.
 
-새 폴더 구성은 0.1.3 실행부가 필요하다. PyPI 공개 전에는 [개발 안내](../docs/Development.md)에 따라 만든 로컬 wheel을 설치한다.
+모든 예제는 시작 이벤트 `시작했을_때`를 사용한다. 접촉 시작·종료에서 상대 이름 하나를 받는 05·06 예제는 0.2.0의 규칙을 따른다. 아직 공개하지 않은 버전은 [개발 안내](../docs/Development.md)에 따라 만든 로컬 wheel로 설치한다.
 
 ```powershell
 python -m pip install --upgrade blackpy
@@ -41,11 +41,12 @@ python ./samples/01-movement/_blackpy/시작.pyw --console
 | [04-object-calls](04-object-calls/_blackpy/README.md) | 빈 곳 클릭 또는 스페이스: 객체별 함수를 차례로 호출하고 결과를 받는다. |
 | [05-contact](05-contact/_blackpy/README.md) | 고양이를 별로 이동: 닿는 순간·닿는 동안·떨어지는 순간이다. |
 | [06-physics](06-physics/_blackpy/README.md) | 공을 발판에 떨어뜨리고 방향키·스페이스로 밀기: 중력·충격·무게·정지와 경계 충돌이다. |
-| [07-display](07-display/_blackpy/README.md) | 시작 전 점수판을 눌러 `동전_수`에 연결하고 두 동전을 클릭: 공유 전역변수와 자동 표시이다. BlackPy 0.1.15 이상이 필요하다. |
+| [07-display](07-display/_blackpy/README.md) | 시작 전 점수판을 눌러 `동전_수`에 연결하고 두 동전을 클릭: 공유 전역변수와 자동 표시이다. BlackPy 0.1.18 이상이 필요하다. |
+| [08-stamp](08-stamp/_blackpy/README.md) | 마우스를 따라 클릭 도장 찍기: 모양 선택·크기·도장 지우기·객체별 멈춤·30초 전체 종료이다. |
 
-06-physics는 이전 로컬 0.1.1 wheel과 구분되는 0.1.3 실행부을 사용한다. 물리 엔진은 설치 패키지에 포함되어 있으며 Python 물리 패키지를 따로 설치하지 않는다.
+물리 엔진은 설치 패키지에 포함되어 있으며 Python 물리 패키지를 따로 설치하지 않는다.
 
-각 폴더의 바깥에는 `배경.py`와 캐릭터별 Python 파일만 두고 설정·명령 안내·시작 도구·설명서는 `_blackpy`에 모은다. VS Code에서 BlackPy 0.1.3을 설치한 Python을 선택하면 파일만 열어도 명령을 안내한다. Python 파일을 바꾸고 저장한 뒤 웹에서 다시 시작하면 반영된다. 직접 실행은 프로젝트 전체의 무대를 열고, 실제 실행 대상은 `project.json`에 등록된 파일로 정한다.
+각 폴더의 바깥에는 `배경.py`와 캐릭터별 Python 파일만 두고 설정·명령 안내·시작 도구·설명서는 `_blackpy`에 모은다. VS Code에서 BlackPy 0.1.18 이상을 설치한 Python을 선택하면 파일만 열어도 명령을 안내한다. Python 파일을 바꾸고 저장한 뒤 웹에서 다시 시작하면 반영된다. 직접 실행은 프로젝트 전체의 무대를 열고, 실제 실행 대상은 `project.json`에 등록된 파일로 정한다.
 
 BlackPy가 없는 Python에서 학생 `.py` 파일을 직접 실행하면 일반 Python 동작이며 무대가 열리지 않는다. 미설치 상태의 안내 창은 `시작.pyw`에서 제공한다.
 

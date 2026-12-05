@@ -20,11 +20,11 @@ class DisplayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(runtime.actors), 2)
 
     async def test_missing_local_and_removed_variables_show_dash_not_zero(self):
-        runtime = make_runtime('def 시작():\n    점수 = 20\n')
+        runtime = make_runtime('def 시작했을_때():\n    점수 = 20\n')
         self.addAsyncCleanup(runtime.close)
         runtime.project["displays"] = [{"name": "점수판", "variable": "점수"}]
         await runtime.initialize()
-        await runtime.actors[0].handlers["시작"]()
+        await runtime.actors[0].handlers["시작했을_때"]()
         self.assertEqual(runtime.snapshot()["displays"][0]["text"], "—")
         runtime.shared_variables["점수"] = 0
         self.assertEqual(runtime.snapshot()["displays"][0]["text"], "0")

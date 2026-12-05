@@ -23,6 +23,8 @@ namespace BlackThunder.BlackPy
         public string Kind { get; set; } = "plain";
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Image { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public CostumeDefinition[]? Costumes { get; set; }
     }
 
     public class ActorDefinition
@@ -36,10 +38,21 @@ namespace BlackThunder.BlackPy
         public double Scale { get; set; } = 1;
         public double Speed { get; set; } = 1;
         public bool Visible { get; set; } = true;
+        public bool Active { get; set; } = true;
         public string Physics { get; set; } = "충돌만";
         public bool Trigger { get; set; }
         public double Mass { get; set; } = 1;
         public double Gravity { get; set; } = 1;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Image { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public CostumeDefinition[]? Costumes { get; set; }
+    }
+
+    public class CostumeDefinition
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Kind { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Image { get; set; }
     }
@@ -171,8 +184,7 @@ namespace BlackThunder.BlackPy
         /// <summary>Reads an image named by the project from the folder that holds project.json.</summary>
         public static ImageResource ReadImage(string directory, ProjectDefinition project, string image)
         {
-            if (string.IsNullOrEmpty(image) || (project.Background.Image != image
-                && Array.FindIndex(project.Actors, actor => actor.Image == image) < 0))
+            if (string.IsNullOrEmpty(image) || !new HashSet<string>(ImageNames(project)).Contains(image))
                 throw new BlackPyException(404, "프로젝트 설정에 없는 이미지입니다.");
 
             var filename = ImagePath(Path.GetDirectoryName(DefinitionPath(directory))!, image);
@@ -204,19 +216,32 @@ namespace BlackThunder.BlackPy
 
         private static void ValidateImages(ProjectDefinition project, string imageDirectory)
         {
-            if (project.Background.Image != null) ImagePath(imageDirectory, project.Background.Image);
+            foreach (var image in ImageNames(project)) ImagePath(imageDirectory, image);
+        }
+
+        internal static IEnumerable<string> ImageNames(ProjectDefinition project)
+        {
+            if (project.Background.Image != null) yield return project.Background.Image;
+            foreach (var costume in project.Background.Costumes ?? Array.Empty<CostumeDefinition>())
+                if (costume.Image != null) yield return costume.Image;
 
             foreach (ActorDefinition actor in project.Actors)
-                if (actor.Image != null) ImagePath(imageDirectory, actor.Image);
+            {
+                if (actor.Image != null) yield return actor.Image;
+                foreach (var costume in actor.Costumes ?? Array.Empty<CostumeDefinition>())
+                    if (costume.Image != null) yield return costume.Image;
+            }
         }
 
         // Images are plain file names beside project.json, never paths that leave that folder.
+        internal static bool IsImageName(string image) => !string.IsNullOrWhiteSpace(image) && image.Length <= 200
+            && !image.StartsWith('.') && image.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
+            && !image.Contains('/') && !image.Contains('\\') && !Path.IsPathRooted(image)
+            && _imageTypes.ContainsKey(Path.GetExtension(image));
+
         private static string ImagePath(string imageDirectory, string image)
         {
-            if (string.IsNullOrWhiteSpace(image) || image.Length > 200 || image.StartsWith('.')
-                || image.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
-                || image.Contains('/') || image.Contains('\\') || Path.IsPathRooted(image)
-                || !_imageTypes.ContainsKey(Path.GetExtension(image)))
+            if (!IsImageName(image))
                 throw Invalid("이미지는 project.json과 같은 _blackpy 폴더에 둔 png·jpg·gif·webp·svg 파일 이름으로 지정해 주세요.");
 
             var filename = Path.Combine(imageDirectory, image);
@@ -245,20 +270,24 @@ namespace BlackThunder.BlackPy
             if (project?.Background == null) throw Invalid("배경 파일과 모양을 설정해 주세요.");
             if (!SceneController.IsBackgroundKind(project.Background.Kind))
                 throw Invalid("준비된 배경 모양을 사용해 주세요.");
+            ValidateCostumes(project.Background.Costumes, project.Background.Kind, true);
             if (project.Actors == null || project.Actors.Length > 64)
                 throw Invalid("캐릭터 목록에는 최대 64개까지 넣을 수 있습니다.");
 
             var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var names = new HashSet<string>(StringComparer.Ordinal) { "배경" };
+            var names = new HashSet<string>(StringComparer.Ordinal) { "배경", "마우스" };
             ValidateFile(project.Background.File, files);
 
             foreach (ActorDefinition actor in project.Actors)
             {
                 if (actor == null || string.IsNullOrWhiteSpace(actor.Name) || actor.Name.Length > 80)
                     throw Invalid("캐릭터 이름은 1자부터 80자까지 필요합니다.");
+                if (actor.Name == "마우스") throw Invalid("마우스는 위치 조회에 사용하는 이름입니다.");
+                if (IsWallName(actor.Name)) throw Invalid("벽 이름은 무대의 벽을 나타내는 데 사용합니다.");
                 if (!names.Add(actor.Name)) throw Invalid("배경과 캐릭터 이름은 서로 달라야 합니다.");
                 ValidateFile(actor.File, files);
                 if (!SceneController.IsActorKind(actor.Kind)) throw Invalid("준비된 캐릭터 모양을 사용해 주세요.");
+                ValidateCostumes(actor.Costumes, actor.Kind, false);
                 ValidateNumber(actor.X, -100000, 100000, "가로 위치");
                 ValidateNumber(actor.Y, -100000, 100000, "세로 위치");
                 ValidateNumber(actor.Heading, -1000000, 1000000, "방향");
@@ -285,6 +314,8 @@ namespace BlackThunder.BlackPy
         {
             if (display == null || string.IsNullOrWhiteSpace(display.Name) || display.Name.Length > 80)
                 throw Invalid("디스플레이 이름은 1자부터 80자까지 필요합니다.");
+            if (display.Name == "마우스") throw Invalid("마우스는 위치 조회에 사용하는 이름입니다.");
+            if (IsWallName(display.Name)) throw Invalid("벽 이름은 무대의 벽을 나타내는 데 사용합니다.");
             ValidateVariable(display.Variable);
             ValidateNumber(display.X, -100000, 100000, "가로 위치");
             ValidateNumber(display.Y, -100000, 100000, "세로 위치");
@@ -298,6 +329,21 @@ namespace BlackThunder.BlackPy
                 || variable.StartsWith("__blackpy_", StringComparison.Ordinal)
                 || !Regex.IsMatch(variable, @"\A[_\p{L}\p{Nl}][_\p{L}\p{Nl}\p{Nd}\p{Mn}\p{Mc}\p{Pc}]*\z"))
                 throw Invalid("변수 이름만 입력해 주세요. 예: 점수, 동전_수 (비우면 연결을 해제합니다.)");
+        }
+
+        private static void ValidateCostumes(CostumeDefinition[]? costumes, string fallbackKind, bool background)
+        {
+            if (costumes == null) return;
+            if (costumes.Length == 0 || costumes.Length > 64)
+                throw Invalid("형태 목록에는 1~64개의 모양을 등록해 주세요.");
+
+            foreach (var costume in costumes)
+            {
+                if (costume == null) throw Invalid("형태 목록에는 모양 설정을 넣어 주세요.");
+                var kind = costume.Kind ?? fallbackKind;
+                if (!(background ? SceneController.IsBackgroundKind(kind) : SceneController.IsActorKind(kind)))
+                    throw Invalid("형태 목록에는 대상에 맞는 준비된 모양을 사용해 주세요.");
+            }
         }
 
         private static void ValidateFile(string filename, HashSet<string> files)
@@ -336,6 +382,9 @@ namespace BlackThunder.BlackPy
             if (!double.IsFinite(value) || value < minimum || value > maximum)
                 throw Invalid(label + "에 사용할 수 있는 범위의 숫자를 넣어 주세요.");
         }
+
+        private static bool IsWallName(string name) => name == "왼쪽_벽" || name == "오른쪽_벽"
+            || name == "위쪽_벽" || name == "아래쪽_벽";
 
         private static BlackPyException Invalid(string message) => new(400, message);
     }

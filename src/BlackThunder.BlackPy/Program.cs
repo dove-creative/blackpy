@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -55,7 +56,7 @@ namespace BlackThunder.BlackPy
             builder.WebHost.ConfigureKestrel(server =>
             {
                 server.Listen(IPAddress.Loopback, options.Port);
-                server.Limits.MaxRequestBodySize = 262144;
+                server.Limits.MaxRequestBodySize = 4 * 1024 * 1024;
             });
 
             await using var app = builder.Build();
@@ -137,7 +138,27 @@ namespace BlackThunder.BlackPy
             });
             app.MapPost("/api/run", async context =>
             {
-                await session!.RunAsync();
+                var request = await ReadPreparedRunAsync(context);
+                var state = await session!.RunAsync(request?.PreparationId);
+                await context.Response.WriteAsJsonAsync(new { ok = true, state.RunId, state.PreparationId });
+            });
+            app.MapPost("/api/color-assets/prepare", async context =>
+                await context.Response.WriteAsJsonAsync(await session!.PrepareColorsAsync()));
+            app.MapGet("/api/color-assets/image", async context =>
+            {
+                var image = await session!.GetPreparedImageAsync(
+                    context.Request.Query["preparationId"].ToString(), context.Request.Query["name"].ToString());
+                context.Response.ContentType = image.ContentType;
+                context.Response.Headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+                await context.Response.Body.WriteAsync(image.Bytes, context.RequestAborted);
+            });
+            app.MapPost("/api/color-assets/upload", async context =>
+            {
+                var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+                if (limit != null && !limit.IsReadOnly) limit.MaxRequestBodySize = 32L * 1024 * 1024;
+                var asset = await context.Request.ReadFromJsonAsync<ColorAssetUpload>(StateMessage.JsonOptions);
+                if (asset == null) throw new BlackPyException(400, "준비할 그림이 필요합니다.");
+                await session!.UploadColorAssetAsync(asset);
                 await context.Response.WriteAsJsonAsync(new { ok = true });
             });
             app.MapPost("/api/display", async context =>
@@ -153,8 +174,9 @@ namespace BlackThunder.BlackPy
             });
             app.MapPost("/api/restart", async context =>
             {
-                await session!.RestartAsync();
-                await context.Response.WriteAsJsonAsync(new { ok = true });
+                var request = await ReadPreparedRunAsync(context);
+                var state = await session!.RestartAsync(request?.PreparationId);
+                await context.Response.WriteAsJsonAsync(new { ok = true, state.RunId, state.PreparationId });
             });
             app.MapPost("/api/physics/step", async (HttpContext context) =>
             {
@@ -201,6 +223,13 @@ namespace BlackThunder.BlackPy
 
             await app.WaitForShutdownAsync();
             return 0;
+        }
+
+        private static async Task<PreparedRunRequest?> ReadPreparedRunAsync(HttpContext context)
+        {
+            if (context.Request.ContentLength is > 0 || context.Request.Headers.TransferEncoding.Count > 0)
+                return await context.Request.ReadFromJsonAsync<PreparedRunRequest>(StateMessage.JsonOptions);
+            return null;
         }
 
         private static bool ValidToken(string supplied, string expected)

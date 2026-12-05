@@ -1,0 +1,15 @@
+{
+  "showLabels": false,
+  "background": { "file": "배경.py", "kind": "plain" },
+  "actors": [
+    {
+      "name": "도장", "file": "도장.py", "kind": "star",
+      "physics": "없음",
+      "costumes": [
+        { "kind": "star" },
+        { "kind": "ball" },
+        { "kind": "planet" }
+      ]
+    }
+  ]
+}

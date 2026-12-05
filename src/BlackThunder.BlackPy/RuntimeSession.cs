@@ -35,10 +35,16 @@ namespace BlackThunder.BlackPy
         private TaskCompletionSource<StateMessage>? _restartWaiter;
         private string? _runId;
         private ProjectSnapshot? _source;
+        private ColorAssetPreparation? _preparation;
+        private ColorAssetPreparation? _restartPreparation;
+        private string? _runPreparationId;
+        private Dictionary<string, ImageResource>? _runImages;
         private string _status = "ready";
         private string? _error;
         private string? _lastErrorLine;
         private bool _stopping;
+        private bool _forcedStop;
+        private double? _stopDeadline;
         private bool _shuttingDown;
         private bool _dirty = true;
         private double _lastSimulationTime;
@@ -68,13 +74,51 @@ namespace BlackThunder.BlackPy
         }
 
         public Task<StateMessage> GetStateAsync() => DispatchAsync(Snapshot);
-        public Task<StateMessage> RunAsync() => DispatchAsync(StartRun);
+        public Task<StateMessage> RunAsync(string? preparationId = null) =>
+            DispatchAsync(() => StartRun(FindPreparation(preparationId)));
+
+        public Task<ColorPreparationManifest> PrepareColorsAsync() => DispatchAsync(() =>
+        {
+            if (_restartWaiter != null || _shuttingDown)
+                throw new BlackPyException(409, "다시 시작이 끝난 뒤 그림을 준비해 주세요.");
+            var preparation = new ColorAssetPreparation(_projectDirectory);
+            _preparation = preparation;
+            return preparation.Manifest();
+        });
+
+        public Task<bool> UploadColorAssetAsync(ColorAssetUpload asset) => DispatchAsync(() =>
+        {
+            var preparation = FindPreparation(asset.PreparationId)
+                ?? throw new BlackPyException(400, "그림 준비 번호가 필요합니다.");
+            preparation.Upload(asset);
+            return true;
+        });
+
+        public Task<ImageResource> GetPreparedImageAsync(string preparationId, string image) => DispatchAsync(() =>
+        {
+            var images = preparationId == _runPreparationId && _runImages != null
+                ? _runImages : FindPreparation(preparationId)?.Images;
+            if (images == null || !images.TryGetValue(image, out var resource))
+                throw new BlackPyException(404, "준비한 그림을 찾지 못했습니다.");
+            return resource;
+        });
+
+        private ColorAssetPreparation? FindPreparation(string? id)
+        {
+            if (id == null) return null;
+            if (_preparation == null || _preparation.Id != id)
+                throw new BlackPyException(409, "끝났거나 다른 실행의 그림 준비 요청입니다.");
+            return _preparation;
+        }
         public Task<ProjectDefinition> BindDisplayAsync(DisplayBindingRequest request) => DispatchAsync(() =>
         {
             if (_process != null || _stopping || _restartWaiter != null)
                 throw new BlackPyException(409, "중지한 뒤 디스플레이의 변수를 연결해 주세요.");
             var project = ProjectLoader.BindDisplay(_projectDirectory, request);
             _source = null;
+            _preparation = null;
+            _runImages = null;
+            _runPreparationId = null;
             _scene.SetDisplays(project.Displays);
             _dirty = true;
             return project;
@@ -82,8 +126,13 @@ namespace BlackThunder.BlackPy
         public Task<ProjectDefinition> GetProjectAsync() => DispatchAsync(() =>
             _source?.Project ?? ProjectLoader.ReadDefinition(_projectDirectory));
         public Task<ImageResource> GetImageAsync(string image) => DispatchAsync(() =>
-            ProjectLoader.ReadImage(_projectDirectory,
-                _source?.Project ?? ProjectLoader.ReadDefinition(_projectDirectory), image));
+        {
+            if (_source != null && _runImages != null)
+                return _runImages.TryGetValue(image, out var resource) ? resource
+                    : throw new BlackPyException(404, "등록한 그림을 찾지 못했습니다.");
+            return ProjectLoader.ReadImage(_projectDirectory,
+                _source?.Project ?? ProjectLoader.ReadDefinition(_projectDirectory), image);
+        });
         public Task<ProjectSnapshot> GetSourceAsync(string runId) => DispatchAsync(() =>
         {
             RequireActiveRun(runId);
@@ -99,6 +148,7 @@ namespace BlackThunder.BlackPy
         public Task<StateMessage> InputAsync(InputRequest request) => DispatchAsync(() =>
         {
             RequireActiveRun(request.RunId);
+            if (_stopping) throw new BlackPyException(409, "실행을 멈추는 중에는 입력할 수 없습니다.");
             _simulation.Accept(_input.Submit(request, _scene.State.TextInput?.Id));
             if (request.Kind == "answer")
             {
@@ -119,7 +169,7 @@ namespace BlackThunder.BlackPy
                 ApplySimulationScene();
             }
             else _scene.Submit(request);
-            if (_scene.State.TextInput is TextInputPrompt prompt && _input.HasAnsweredPrompt(prompt.Id))
+            if (_stopping || (_scene.State.TextInput is TextInputPrompt prompt && _input.HasAnsweredPrompt(prompt.Id)))
                 _scene.ClearTextInput();
 
             _dirty = true;
@@ -148,17 +198,22 @@ namespace BlackThunder.BlackPy
         {
             _restartWaiter?.TrySetException(new BlackPyException(409, "다시 시작이 취소되었습니다."));
             _restartWaiter = null;
+            _restartPreparation = null;
             return BeginStop();
         });
 
-        public async Task<StateMessage> RestartAsync()
+        public async Task<StateMessage> RestartAsync(string? preparationId = null)
         {
             return await await DispatchAsync(() =>
             {
                 if (_restartWaiter != null) throw new BlackPyException(409, "다시 시작하는 중입니다.");
                 if (_browsers.Count == 0) throw new BlackPyException(409, "웹 화면을 먼저 열어 주세요.");
-                if (_process == null) return Task.FromResult(StartRun());
+                var preparation = FindPreparation(preparationId);
+                preparation?.RequireReady();
+                if (_process == null) return Task.FromResult(StartRun(preparation));
 
+                _restartPreparation = preparation;
+                _preparation = null;
                 _restartWaiter = Completion<StateMessage>();
                 var task = _restartWaiter.Task;
                 BeginStop();
@@ -185,6 +240,8 @@ namespace BlackThunder.BlackPy
             {
                 _restartWaiter?.TrySetException(new BlackPyException(409, "웹 화면의 연결이 끊겼습니다."));
                 _restartWaiter = null;
+                _restartPreparation = null;
+                _preparation = null;
                 BeginStop();
                 _browserLifetime.Disconnected(_clock.Elapsed);
             }
@@ -235,6 +292,7 @@ namespace BlackThunder.BlackPy
                     if (!_shuttingDown && _browserLifetime.ShouldStop(_clock.Elapsed)) _stopApplication?.Invoke();
 
                     var now = _clock.Elapsed.TotalSeconds;
+                    if (_stopDeadline is double stopDeadline && now >= stopDeadline) ForceStop();
                     if (now >= nextPublication)
                     {
                         if (_simulation.Ready)
@@ -277,6 +335,7 @@ namespace BlackThunder.BlackPy
             var deadline = _dirty || _simulation.Ready ? nextPublication : double.PositiveInfinity;
             if (!_shuttingDown && _browserLifetime.Deadline is TimeSpan lifetimeDeadline)
                 deadline = Math.Min(deadline, lifetimeDeadline.TotalSeconds);
+            if (_stopDeadline is double stopDeadline) deadline = Math.Min(deadline, stopDeadline);
 
             var remaining = deadline - _clock.Elapsed.TotalSeconds;
             if (!_actions.Reader.TryPeek(out _))
@@ -286,13 +345,13 @@ namespace BlackThunder.BlackPy
         private void ApplySimulationScene()
         {
             _scene.Submit(new SceneFrameRequest { RunId = _runId!, Scene = _simulation.Scene() });
-            if (_scene.State.TextInput is TextInputPrompt prompt && _input.HasAnsweredPrompt(prompt.Id))
+            if (_stopping || (_scene.State.TextInput is TextInputPrompt prompt && _input.HasAnsweredPrompt(prompt.Id)))
                 _scene.ClearTextInput();
         }
 
         private void FailSimulation(Exception exception)
         {
-            BeginStop();
+            BeginStop(force: true);
             _status = "error";
             _error = "실행 명령 오류: " + exception.Message;
             _output.Enqueue(new OutputLine("stderr", _error));
@@ -303,7 +362,7 @@ namespace BlackThunder.BlackPy
         }
 
         // Python lifetime
-        private StateMessage StartRun()
+        private StateMessage StartRun(ColorAssetPreparation? preparation = null)
         {
             if (_shuttingDown) throw new BlackPyException(503, "실행 프로그램을 종료하는 중입니다.");
             if (_process != null) throw new BlackPyException(409, "이미 실행 중입니다. 중지하거나 다시 시작해 주세요.");
@@ -312,7 +371,9 @@ namespace BlackThunder.BlackPy
             if (!File.Exists(runner))
                 throw new BlackPyException(500, "Python 실행 지원 파일이 없습니다. 실행 프로그램을 다시 배포해 주세요.");
             // Preserve every configured source and its exact encoding for this run.
-            var source = ProjectLoader.ReadSnapshot(_projectDirectory);
+            preparation?.RequireReady();
+            var source = preparation?.Source ?? ProjectLoader.ReadSnapshot(_projectDirectory);
+            var images = preparation?.Images ?? ColorAssetPreparation.ReadImages(_projectDirectory, source.Project);
 
             _output.Clear();
             _outputRevision++;
@@ -321,11 +382,16 @@ namespace BlackThunder.BlackPy
             _error = null;
             _runId = Guid.NewGuid().ToString("N");
             _source = source;
+            _runImages = images;
+            _runPreparationId = preparation?.Id;
+            _preparation = null;
             _scene.BeginRun(_runId);
             _input.BeginRun(_runId);
-            _simulation.BeginRun(_runId, source.Project.Actors.Length);
+            _simulation.BeginRun(_runId, source.Project.Actors.Length, preparation?.Colors);
             _status = "running";
             _stopping = false;
+            _forcedStop = false;
+            _stopDeadline = null;
             _dirty = true;
 
             var info = _python.CreateStartInfo();
@@ -378,23 +444,37 @@ namespace BlackThunder.BlackPy
             }
         }
 
-        private Task<StateMessage> BeginStop()
+        private Task<StateMessage> BeginStop(bool force = false)
         {
+            if (_process == null) return Task.FromResult(Snapshot());
+
+            var waiter = Completion<StateMessage>();
+            _stopWaiters.Add(waiter);
+            if (!_stopping)
+            {
+                _stopping = true;
+                _status = "stopped";
+                _stopDeadline = _clock.Elapsed.TotalSeconds + 3;
+                if (!force)
+                {
+                    _simulation.RequestStop();
+                    if (_simulation.Initialized) ApplySimulationScene();
+                }
+                _scene.ClearTextInput();
+                _dirty = true;
+            }
+            if (force) ForceStop();
+            return waiter.Task;
+        }
+
+        private void ForceStop()
+        {
+            _stopDeadline = null;
+            _forcedStop = true;
             _scene.EndRun();
             _input.EndRun();
             _simulation.EndRun();
-            _source = null;
-
-            if (_process == null) return Task.FromResult(Snapshot());
-
-            _stopping = true;
-            _status = "stopped";
-            _dirty = true;
-            var waiter = Completion<StateMessage>();
-            _stopWaiters.Add(waiter);
-            var run = _process;
-            _ = Task.Run(run.Tree.Terminate);
-            return waiter.Task;
+            if (_process is ProcessRun run) _ = Task.Run(run.Tree.Terminate);
         }
 
         private async Task MonitorProcessAsync(ProcessRun run)
@@ -497,24 +577,27 @@ namespace BlackThunder.BlackPy
             _source = null;
             run.Dispose();
 
-            if (!_stopping)
+            if (!_stopping || (!_forcedStop && exitCode != 0))
             {
                 _status = exitCode == 0 ? "completed" : "error";
                 if (exitCode != 0) _error = _lastErrorLine ?? "Python 코드 실행 중 오류가 발생했습니다.";
             }
 
             _stopping = false;
+            _stopDeadline = null;
             _dirty = true;
             var stopped = Snapshot();
             foreach (var waiter in _stopWaiters) waiter.TrySetResult(stopped);
             _stopWaiters.Clear();
 
             var restart = _restartWaiter;
+            var preparation = _restartPreparation;
             _restartWaiter = null;
+            _restartPreparation = null;
 
             if (restart != null)
             {
-                try { restart.TrySetResult(StartRun()); }
+                try { restart.TrySetResult(StartRun(preparation)); }
                 catch (Exception exception) { restart.TrySetException(exception); }
             }
         }
@@ -522,7 +605,8 @@ namespace BlackThunder.BlackPy
         // Snapshots and shutdown
         private void RequireActiveRun(string runId)
         {
-            if (_status != "running" || _process == null || runId != _runId)
+            if ((_status != "running" && !(_stopping && !_forcedStop && _status == "stopped"))
+                || _process == null || runId != _runId)
                 throw new BlackPyException(409, "끝났거나 다른 실행의 요청입니다.");
         }
 
@@ -538,6 +622,7 @@ namespace BlackThunder.BlackPy
             {
                 Status = _status,
                 RunId = _runId,
+                PreparationId = _runPreparationId,
                 Scene = _scene.State,
                 Error = _error,
                 Output = _outputSnapshot,

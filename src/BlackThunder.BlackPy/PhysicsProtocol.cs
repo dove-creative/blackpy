@@ -23,6 +23,7 @@ namespace BlackThunder.BlackPy
         public double Mass { get; set; } = 1;
         public double Gravity { get; set; } = 1;
         public bool Visible { get; set; } = true;
+        public bool Active { get; set; } = true;
     }
 
     public class PhysicsCommand

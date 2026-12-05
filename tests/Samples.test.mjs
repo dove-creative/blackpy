@@ -21,6 +21,43 @@ async function sample(name, check) {
     }
 }
 
+test("stamp sample follows the mouse, changes costumes, stops independently and resets on restart", async () => {
+    await sample("08-stamp", async host => {
+        const stampCount = () => host.state?.scene?.stamps?.length;
+        const actor = () => host.sprite("도장");
+        const press = async key => {
+            await host.input("keydown", { key });
+            await host.input("keyup", { key });
+        };
+        await host.input("pointermove", { x: 80, y: 40 });
+        await host.wait(() => Math.abs(actor()?.x - 80) < 0.01, "sample follows mouse");
+        await host.input("pointerdown", { button: "왼쪽", x: 80, y: 40 });
+        await host.input("pointerup", { button: "왼쪽", x: 80, y: 40 });
+        await host.wait(() => stampCount() === 1, "sample stamp");
+        assert.equal(host.state.scene.stamps[0].kind, "star");
+        await press("2");
+        await host.wait(() => actor()?.kind === "ball", "sample indexed costume");
+        assert.equal(host.state.scene.stamps[0].kind, "star");
+        await press("c");
+        await host.wait(() => stampCount() === 0, "sample clear");
+        await press("x");
+        await host.wait(() => actor()?.speech === "여기서 멈췄어요!", "sample local stop");
+        assert.equal(host.state.status, "running");
+        const frozenX = actor().x;
+        await host.input("pointermove", { x: -120, y: -60 });
+        await host.input("keydown", { key: "탈출" });
+        await host.done();
+        assert.equal(host.state.status, "completed");
+        assert.equal(actor().x, frozenX);
+        assert.equal(host.text().split("도장 멈춤").length - 1, 1);
+        assert.equal(host.text().split("무대 멈춤").length - 1, 1);
+        await host.run("/api/restart");
+        await host.wait(() => actor()?.kind === "star" && Math.abs(actor()?.x) < 0.01, "sample restart");
+        assert.equal(stampCount(), 0);
+        assert.equal(actor().speech, "");
+    });
+});
+
 test("display sample binds before replay and both coins increment the same score", async () => {
     await sample("07-display", async host => {
         await host.stop();
@@ -132,7 +169,7 @@ test("contact sample reports enter and exit once without flooding the log while 
         await host.input("keyup", { key: "오른쪽" });
         await pause(200);
         assert.equal(host.text().split("닿았을 때:").length - 1, 1);
-        assert.match(host.text(), /닿았을 때: \['고양이'\]/);
+        assert.match(host.text(), /닿았을 때: 고양이/);
         assert.doesNotMatch(host.text(), /떨어졌을 때:/);
         assert.equal(star().speech, "고양이와 닿는 중이에요!");
         assert.equal(star().x, 100);
@@ -144,7 +181,7 @@ test("contact sample reports enter and exit once without flooding the log while 
         await pause(100);
         assert.equal(host.text().split("닿았을 때:").length - 1, 1);
         assert.equal(host.text().split("떨어졌을 때:").length - 1, 1);
-        assert.match(host.text(), /떨어졌을 때: \['고양이'\]/);
+        assert.match(host.text(), /떨어졌을 때: 고양이/);
     },);
 },);
 

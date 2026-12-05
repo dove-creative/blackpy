@@ -102,7 +102,7 @@ namespace BlackThunder.BlackPy.Tests
 
         [TestCase("pointerdown", "", "")]
         [TestCase("pointerdown", "왼쪽", "a")]
-        [TestCase("pointerdown", "오른쪽", "")]
+        [TestCase("pointerdown", "가운데", "")]
         [TestCase("pointerup", "가운데", "")]
         [TestCase("click", "왼쪽", "")]
         [TestCase("keydown", "왼쪽", "a")]

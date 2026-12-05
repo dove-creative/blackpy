@@ -170,7 +170,7 @@ try {
     report.checks.push("Unmodified background and two actor files initialized and awaited input");
 
     await writeFile(path.join(copiedPractice, "고양이.py"),
-        'def 시작():\n    위치 = (0, 0)\n    앞으로(37)\n    print("저장한 코드 실행 확인")\n', "utf8",);
+        'def 시작했을_때():\n    위치 = (0, 0)\n    앞으로(37)\n    print("저장한 코드 실행 확인")\n', "utf8",);
     const previousRun = initial.runId;
     await request("/api/restart");
     await waitFor(() => state?.runId !== previousRun &&
@@ -188,7 +188,7 @@ try {
     const publishDestination = path.join(workspace, "반복 배포 보존 확인");
     const preserved = path.join(publishDestination, "실습");
     await cp(path.join(toolRoot, "distribution", "project"), preserved, { recursive: true });
-    const sentinel = Buffer.from('# 학생이 저장한 내용\ndef 시작():\n    print("보존 확인 123")\n', "utf8");
+    const sentinel = Buffer.from('# 학생이 저장한 내용\ndef 시작했을_때():\n    print("보존 확인 123")\n', "utf8");
     await writeFile(path.join(preserved, "고양이.py"), sentinel);
     const configuration = JSON.parse(await readFile(path.join(preserved, "_blackpy", "project.json"), "utf8"));
     configuration.actors[0].speed = 3;

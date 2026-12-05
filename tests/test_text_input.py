@@ -33,7 +33,7 @@ class TextInputTests(unittest.IsolatedAsyncioTestCase):
     async def test_nested_helper_returns_exact_text_and_numeric_conversion(self):
         runtime = await self.prepare(
             '결과 = []\ndef 질문():\n    return input("몇 칸?")\n'
-            'def 시작():\n    결과.append(int(질문()) + 3)\n'
+            'def 시작했을_때():\n    결과.append(int(질문()) + 3)\n'
             '    결과.append(input())\n    결과.append(input(123))\n',
         )
         self.assertEqual(runtime.snapshot()["textInput"]["message"], "몇 칸?")
@@ -50,8 +50,8 @@ class TextInputTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_concurrent_requests_are_fifo_and_invalid_answers_do_not_consume(self):
         runtime = await self.prepare(
-            'def 시작():\n    말하기(input("첫 질문"))\n',
-            other_source='def 시작():\n    말하기(input("두 번째"))\n',
+            'def 시작했을_때():\n    말하기(input("첫 질문"))\n',
+            other_source='def 시작했을_때():\n    말하기(input("두 번째"))\n',
         )
         first = runtime.snapshot()["textInput"]
         self.assertEqual(first["actor"], "고양이")
@@ -70,7 +70,7 @@ class TextInputTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_game_events_and_motion_continue_while_waiting(self):
         runtime = await self.prepare(
-            'def 시작():\n    말하기(input("질문"))\n'
+            'def 시작했을_때():\n    말하기(input("질문"))\n'
             'def 키_누름(키):\n    앞으로(20)\n',
         )
         await tick(runtime, 0, [{"kind": "keydown", "key": "오른쪽"}])
@@ -80,7 +80,7 @@ class TextInputTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_accepted_answer_echoes_once_before_the_next_statement(self):
         runtime = await self.prepare(
-            'def 시작():\n    대답 = input("질문: ")\n    print("결과", repr(대답))\n',
+            'def 시작했을_때():\n    대답 = input("질문: ")\n    print("결과", repr(대답))\n',
         )
         prompt_id = runtime.snapshot()["textInput"]["id"]
         output = io.StringIO()
@@ -108,14 +108,14 @@ class TextInputTests(unittest.IsolatedAsyncioTestCase):
             ('input("첫째", "둘째")', TypeError),
         ):
             with self.subTest(call=call):
-                runtime = await self.prepare(f"def 시작():\n    {call}\n")
+                runtime = await self.prepare(f"def 시작했을_때():\n    {call}\n")
                 self.assertIsInstance(runtime.error, error_type)
                 self.assertIsNone(runtime.snapshot()["textInput"])
 
     async def test_close_cancels_all_waiters_and_clears_questions(self):
         runtime = await self.prepare(
-            'def 시작():\n    input("첫째")\n',
-            other_source='def 시작():\n    input("둘째")\n',
+            'def 시작했을_때():\n    input("첫째")\n',
+            other_source='def 시작했을_때():\n    input("둘째")\n',
         )
         tasks = list(runtime.tasks)
         await runtime.close()
@@ -125,7 +125,7 @@ class TextInputTests(unittest.IsolatedAsyncioTestCase):
     async def test_run_pumps_top_level_input_before_start_events(self):
         runtime = make_runtime(
             '대답 = int(input("초기값"))\n'
-            'def 시작():\n    말하기(str(대답 + int(input("더할 값"))), 시간=None)\n',
+            'def 시작했을_때():\n    말하기(str(대답 + int(input("더할 값"))), 시간=None)\n',
         )
         transport = AnsweringTransport(["10", "2"])
         await asyncio.wait_for(runtime.run(transport), timeout=2)
@@ -147,7 +147,7 @@ class TextInputTests(unittest.IsolatedAsyncioTestCase):
     async def test_initialization_finishing_during_poll_starts_before_key_event(self):
         runtime = make_runtime(
             '기록 = []\nfor 값 in range(2):\n    pass\n'
-            'def 시작():\n    기록.append("시작")\n'
+            'def 시작했을_때():\n    기록.append("시작")\n'
             'def 키_누름(키):\n    기록.append("키")\n',
         )
 

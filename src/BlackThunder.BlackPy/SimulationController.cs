@@ -12,11 +12,13 @@ namespace BlackThunder.BlackPy
         public bool Ready { get; private set; }
         public long TickNumber { get; private set; }
         public double Elapsed { get; private set; }
+        public bool StopRequested { get; private set; }
 
         // Internal
         private const int HistoryLimit = 8192;
         private readonly PhysicsController _physics = new();
         private readonly Dictionary<string, Actor> _actors = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _deletedActors = new(StringComparer.Ordinal);
         private readonly List<Motion> _motions = new();
         private readonly Dictionary<(string, string), Rate> _rates = new();
         private readonly Dictionary<string, long> _keys = new(StringComparer.Ordinal);
@@ -30,13 +32,20 @@ namespace BlackThunder.BlackPy
         private string? _pointerId;
         private long _pointerGeneration;
         private long _keyboardGeneration;
+        private double _mouseX;
+        private double _mouseY;
         private SceneState _appearance = new();
+        private ColorContactController? _colors;
+        private SimulationQueryResult[] _queryResults = Array.Empty<SimulationQueryResult>();
 
         private class Actor
         {
             public PhysicsActorState State = new();
             public double Heading;
             public long ContactGeneration;
+            public bool Halted;
+            public long UpdateGeneration;
+            public long UpdateRevision;
             public string[] Contacts = Array.Empty<string>();
         }
 
@@ -54,12 +63,13 @@ namespace BlackThunder.BlackPy
 
         // Content --------------------
         // Run lifetime and exchange
-        public void BeginRun(string runId, int actorCount)
+        public void BeginRun(string runId, int actorCount, ColorContactController? colors = null)
         {
             EndRun();
-            _physics.BeginRun(runId, actorCount);
+            _physics.BeginRun(runId, actorCount, dynamicActors: true);
             _runId = runId;
             _actorCount = actorCount;
+            _colors = colors;
         }
 
         public void EndRun()
@@ -73,13 +83,19 @@ namespace BlackThunder.BlackPy
             _pointerId = null;
             _pointerGeneration = 0;
             _keyboardGeneration = 0;
+            _mouseX = 0;
+            _mouseY = 0;
+            StopRequested = false;
             _actors.Clear();
+            _deletedActors.Clear();
             _motions.Clear();
             _rates.Clear();
             _keys.Clear();
             _completed.Clear();
             _contacts.Clear();
             _appearance = new SceneState();
+            _colors = null;
+            _queryResults = Array.Empty<SimulationQueryResult>();
             Initialized = false;
             Ready = false;
             TickNumber = 0;
@@ -93,10 +109,11 @@ namespace BlackThunder.BlackPy
                 throw Invalid("실행 명령의 순서 번호를 확인해 주세요.");
             if (request.Sequence <= _sequence) return Snapshot();
 
-            var appearance = ValidateAppearance(request.Scene);
-            var states = Initialized ? States() : CopyInitialActors(request.Actors);
-            if (!Initialized)
-                foreach (var state in states)
+            var states = CopyActors(request.Actors);
+            ValidateQueries(request.Queries);
+            var appearance = ValidateAppearance(request.Scene, states);
+            foreach (var state in states)
+                if (!_actors.ContainsKey(state.Id))
                     state.Heading = appearance.Sprites.Single(sprite => sprite.Id == state.Id).Heading;
             var commands = ValidateCommands(request, states);
             var physics = new PhysicsStepRequest
@@ -105,16 +122,19 @@ namespace BlackThunder.BlackPy
             };
             _physics.Validate(physics);
 
-            if (!Initialized)
+            var retained = new HashSet<string>(states.Select(state => state.Id), StringComparer.Ordinal);
+            foreach (string id in _actors.Keys.Where(id => !retained.Contains(id)).ToArray())
             {
-                for (int i = 1; i <= _actorCount; i++)
-                {
-                    var state = states.Single(value => value.Id == "actor-" + i);
-                    var sprite = appearance.Sprites.Single(value => value.Id == state.Id);
-                    _actors.Add(state.Id, new Actor { State = state, Heading = sprite.Heading });
-                }
-                Initialized = true;
+                SuspendActor(id);
+                RemoveRates("contact:" + id);
+                _contacts.RemoveAll(contact => contact.Id == id);
+                _actors.Remove(id);
+                _deletedActors.Add(id);
             }
+            foreach (var state in states)
+                if (!_actors.ContainsKey(state.Id))
+                    _actors.Add(state.Id, new Actor { State = state, Heading = state.Heading });
+            Initialized = true;
 
             _appearance = appearance;
             foreach (string token in request.AcknowledgedCompletions) _completed.Remove(token);
@@ -124,10 +144,15 @@ namespace BlackThunder.BlackPy
             foreach (SimulationCommand command in request.Commands)
             {
                 var actor = _actors[command.Id];
+                if (actor.Halted && command.Kind != "resize" && command.Kind != "visible"
+                    && command.Kind != "active") continue;
                 switch (command.Kind)
                 {
+                    case "halt":
+                        HaltActor(command.Id);
+                        break;
                     case "motion":
-                        if (command.Duration == 0)
+                        if (command.Duration == 0 || !actor.State.Active)
                         {
                             Complete(command.Token);
                         }
@@ -135,6 +160,9 @@ namespace BlackThunder.BlackPy
                         break;
                     case "rate":
                         SetRate(command);
+                        break;
+                    case "flip":
+                        if (command.X == 1) ReflectMovement(command.Id, command.Mode == "가로");
                         break;
                     case "mode":
                         actor.State.Mode = command.Mode;
@@ -149,6 +177,10 @@ namespace BlackThunder.BlackPy
                     case "visible":
                         actor.State.Visible = command.X == 1;
                         break;
+                    case "active":
+                        actor.State.Active = command.X == 1;
+                        if (!actor.State.Active) SuspendActor(command.Id);
+                        break;
                     case "resize":
                         actor.State.Width = command.X;
                         actor.State.Height = command.Y;
@@ -157,15 +189,89 @@ namespace BlackThunder.BlackPy
             }
 
             UpdatePhysics(result);
+            if (StopRequested) HaltAll();
             Ready |= request.Ready;
             _sequence = request.Sequence;
+            _queryResults = AnswerQueries(request.Queries);
             return Snapshot();
         }
 
         public void SetAppearance(SceneState scene)
         {
             if (!Initialized) throw Invalid("캐릭터의 초기 상태가 아직 준비되지 않았습니다.");
-            _appearance = ValidateAppearance(scene);
+            _appearance = ValidateAppearance(scene, States());
+        }
+
+        public void RequestStop()
+        {
+            StopRequested = true;
+            _keys.Clear();
+            _pointerId = null;
+            ++_keyboardGeneration;
+            ++_pointerGeneration;
+            if (Initialized) HaltAll();
+        }
+
+        private void HaltAll()
+        {
+            var commands = new List<PhysicsCommand>();
+            foreach (var entry in _actors)
+            {
+                var actor = entry.Value;
+                if (actor.Halted) continue;
+                commands.Add(new PhysicsCommand { Id = entry.Key, Kind = "stop" });
+                commands.Add(new PhysicsCommand
+                {
+                    Id = entry.Key, Kind = "mode", Trigger = actor.State.Trigger,
+                    Mode = actor.State.Mode == "물리" ? "충돌만" : actor.State.Mode,
+                });
+                HaltActor(entry.Key);
+            }
+
+            if (commands.Count == 0) return;
+            UpdatePhysics(_physics.Step(new PhysicsStepRequest
+            {
+                RunId = _runId!, Actors = States(), Commands = commands.ToArray(),
+            }));
+        }
+
+        private void HaltActor(string id)
+        {
+            _actors[id].Halted = true;
+            SuspendActor(id);
+        }
+
+        private void SuspendActor(string id)
+        {
+            _actors[id].UpdateGeneration++;
+            _actors[id].UpdateRevision = 0;
+            foreach (var motion in _motions.Where(value => value.Command.Id == id).ToArray())
+            {
+                _motions.Remove(motion);
+                Complete(motion.Command.Token);
+            }
+            foreach (var key in _rates.Keys.Where(value => value.Item1 == id).ToArray()) _rates.Remove(key);
+            if (_pointerId == id)
+            {
+                _pointerId = null;
+                _pointerGeneration = ++_generation;
+                RemoveRates("pointer");
+            }
+        }
+
+        private void ReflectMovement(string id, bool horizontal)
+        {
+            foreach (var motion in _motions)
+                if (motion.Command.Id == id) Reflect(motion.Command);
+            foreach (var rate in _rates.Values)
+                if (rate.Command.Id == id) Reflect(rate.Command);
+
+            void Reflect(SimulationCommand command)
+            {
+                if (horizontal) command.X = -command.X;
+                else command.Y = -command.Y;
+                command.Rotation = -command.Rotation;
+            }
         }
 
         // Independent clock
@@ -235,6 +341,13 @@ namespace BlackThunder.BlackPy
         // Input ownership
         public void Accept(InputEvent input)
         {
+            if (StopRequested) return;
+            if (input.Kind == "pointermove" || input.Kind == "pointerdown" || input.Kind == "pointerup")
+            {
+                _mouseX = input.X;
+                _mouseY = input.Y;
+            }
+
             switch (input.Kind)
             {
                 case "keydown":
@@ -250,6 +363,12 @@ namespace BlackThunder.BlackPy
                     input.Generation = generation;
                     if (_keys.Remove(input.Key)) KeyboardChanged();
                     RemoveRates("key:" + input.Key);
+                    break;
+                case "pointerdown" when input.Button == "오른쪽":
+                    input.TargetId = Hit(input.X, input.Y);
+                    input.Generation = ++_generation;
+                    break;
+                case "pointerup" when input.Button == "오른쪽":
                     break;
                 case "pointerdown":
                     if (_pointerId == null)
@@ -291,7 +410,7 @@ namespace BlackThunder.BlackPy
                 var id = _appearance.Sprites[i].Id;
                 if (!_actors.TryGetValue(id, out var actor)) continue;
                 var state = actor.State;
-                if (state.Visible && Math.Abs(state.X - x) <= state.Width / 2
+                if (state.Active && state.Visible && Math.Abs(state.X - x) <= state.Width / 2
                     && Math.Abs(state.Y - y) <= state.Height / 2) return id;
             }
             return "background";
@@ -299,7 +418,15 @@ namespace BlackThunder.BlackPy
 
         private void SetRate(SimulationCommand command)
         {
-            if (!IsActive(command)) return;
+            var actor = _actors[command.Id];
+            if (command.Source == "update")
+            {
+                if (!actor.State.Active || actor.Halted || command.Generation < actor.UpdateGeneration
+                    || (command.Generation == actor.UpdateGeneration && command.Revision < actor.UpdateRevision)) return;
+                actor.UpdateGeneration = command.Generation;
+                actor.UpdateRevision = command.Revision;
+            }
+            if (!_actors[command.Id].State.Active || !IsActive(command)) return;
             var key = (command.Id, command.Source);
             if (_rates.TryGetValue(key, out var previous) && previous.Command.Generation == command.Generation
                 && previous.Command.Revision > command.Revision) return;
@@ -308,6 +435,9 @@ namespace BlackThunder.BlackPy
 
         private bool IsActive(SimulationCommand command)
         {
+            if (command.Source == "update")
+                return _actors.TryGetValue(command.Id, out var updating) && updating.State.Active
+                    && !updating.Halted && command.Generation == updating.UpdateGeneration;
             if (command.Source == "keyboard")
                 return _keys.Count > 0 && command.Generation == _keyboardGeneration;
             if (command.Source.StartsWith("key:", StringComparison.Ordinal))
@@ -342,9 +472,65 @@ namespace BlackThunder.BlackPy
             }).ToArray(),
             Keys = new Dictionary<string, long>(_keys, StringComparer.Ordinal),
             PointerId = _pointerId,
+            MouseX = _mouseX,
+            MouseY = _mouseY,
+            StopRequested = StopRequested,
             PointerGeneration = _pointerGeneration,
             KeyboardGeneration = _keyboardGeneration,
+            Queries = _queryResults.Select(query => new SimulationQueryResult
+                { Id = query.Id, Values = query.Values.ToArray(), Error = query.Error }).ToArray(),
         };
+
+        private static void ValidateQueries(SimulationQuery[] queries)
+        {
+            if (queries == null || queries.Length > 32)
+                throw Invalid("한 번에 조회하는 목록은 32개 이하여야 합니다.");
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var query in queries)
+                if (query == null || string.IsNullOrWhiteSpace(query.Id) || query.Id.Length > 128
+                    || !ids.Add(query.Id) || string.IsNullOrWhiteSpace(query.ActorId)
+                    || query.ActorId.Length > 128 || (query.Kind != "objects" && query.Kind != "colors"))
+                    throw Invalid("접촉 조회의 대상과 번호를 확인해 주세요.");
+        }
+
+        private SimulationQueryResult[] AnswerQueries(SimulationQuery[] queries)
+        {
+            if (queries.Length == 0) return Array.Empty<SimulationQueryResult>();
+            var scene = Scene();
+            var names = scene.Sprites.ToDictionary(sprite => sprite.Id, sprite => sprite.Label, StringComparer.Ordinal);
+            names["left-wall"] = "왼쪽_벽";
+            names["right-wall"] = "오른쪽_벽";
+            names["top-wall"] = "위쪽_벽";
+            names["bottom-wall"] = "아래쪽_벽";
+            var cache = new Dictionary<(string, string), string[]>();
+            return queries.Select(query =>
+            {
+                var result = new SimulationQueryResult { Id = query.Id };
+                try
+                {
+                    if (query.ActorId == "background") return result;
+                    if (!_actors.TryGetValue(query.ActorId, out var actor) || actor.Halted || !actor.State.Active)
+                        throw Invalid("멈추거나 삭제된 객체의 접촉은 조회할 수 없습니다.");
+                    if (!actor.State.Visible) return result;
+                    var key = (query.ActorId, query.Kind);
+                    if (!cache.TryGetValue(key, out var values))
+                    {
+                        if (query.Kind == "objects")
+                            values = actor.Contacts.Where(names.ContainsKey).Select(id => names[id]).ToArray();
+                        else
+                        {
+                            if (_colors == null)
+                                throw Invalid("색 판정용 그림이 준비되지 않았습니다. 웹 화면에서 다시 시작해 주세요.");
+                            values = _colors.Query(scene, query.ActorId);
+                        }
+                        cache.Add(key, values);
+                    }
+                    result.Values = values.ToArray();
+                }
+                catch (BlackPyException exception) { result.Error = exception.Message; }
+                return result;
+            }).ToArray();
+        }
 
         public SceneState Scene()
         {
@@ -352,6 +538,8 @@ namespace BlackThunder.BlackPy
             {
                 Active = Initialized,
                 Background = _appearance.Background,
+                BackgroundImage = _appearance.BackgroundImage,
+                Stamps = _appearance.Stamps,
                 Message = _appearance.Message,
                 TextInput = _appearance.TextInput,
                 Displays = _appearance.Displays,
@@ -361,10 +549,12 @@ namespace BlackThunder.BlackPy
                     var state = actor.State;
                     return new SpriteState
                     {
-                        Id = sprite.Id, Kind = sprite.Kind, X = state.X, Y = state.Y,
+                        Id = sprite.Id, Kind = sprite.Kind, Image = sprite.Image, X = state.X, Y = state.Y,
                         Width = state.Width, Height = state.Height, Heading = actor.Heading,
+                        DrawingHeadingOffset = sprite.DrawingHeadingOffset,
                         FlipHorizontal = sprite.FlipHorizontal, FlipVertical = sprite.FlipVertical,
-                        Visible = state.Visible, Color = sprite.Color, Label = sprite.Label, Speech = sprite.Speech,
+                        Active = state.Active, Visible = state.Active && state.Visible,
+                        Color = sprite.Color, Label = sprite.Label, Speech = sprite.Speech,
                     };
                 }).ToArray(),
             };
@@ -407,21 +597,33 @@ namespace BlackThunder.BlackPy
         }
 
         // Validation and copies
-        private SceneState ValidateAppearance(SceneState scene)
+        private SceneState ValidateAppearance(SceneState scene, PhysicsActorState[] states)
         {
             var copy = SceneController.CopyValidated(scene);
-            if (copy.Sprites.Length != _actorCount) throw Invalid("등록한 캐릭터 전체의 장면이 필요합니다.");
             var ids = new HashSet<string>(copy.Sprites.Select(sprite => sprite.Id), StringComparer.Ordinal);
-            for (int i = 1; i <= _actorCount; i++)
-                if (!ids.Contains("actor-" + i)) throw Invalid("장면의 캐릭터 번호를 확인해 주세요.");
+            if (!ids.SetEquals(states.Select(state => state.Id)))
+                throw Invalid("현재 캐릭터 전체의 장면이 필요합니다.");
             return copy;
         }
 
-        private PhysicsActorState[] CopyInitialActors(PhysicsActorState[] states)
+        private PhysicsActorState[] CopyActors(PhysicsActorState[] states)
         {
-            if (states == null || states.Length != _actorCount || states.Any(state => state == null))
-                throw Invalid("등록한 캐릭터 전체의 초기 상태가 필요합니다.");
-            return states.Select(Copy).ToArray();
+            if (states == null || states.Length > 64 || (!Initialized && states.Length != _actorCount))
+                throw Invalid("현재 캐릭터 전체의 상태가 필요하며 64개까지 사용할 수 있습니다.");
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var state in states)
+                if (state == null || state.Id == null || !ids.Add(state.Id)
+                    || !PhysicsController.ValidActorId(state.Id, _actorCount) || _deletedActors.Contains(state.Id))
+                    throw Invalid("캐릭터 번호가 중복되거나 등록되어 있지 않습니다.");
+            if (!Initialized)
+            {
+                for (int i = 1; i <= _actorCount; i++)
+                    if (!ids.Contains("actor-" + i)) throw Invalid("등록한 캐릭터 전체의 초기 상태가 필요합니다.");
+                return Enumerable.Range(1, _actorCount)
+                    .Select(index => Copy(states.Single(state => state.Id == "actor-" + index))).ToArray();
+            }
+            return states.Select(state => _actors.TryGetValue(state.Id, out var actor) ? Copy(actor) : Copy(state))
+                .ToArray();
         }
 
         private PhysicsCommand[] ValidateCommands(SimulationExchangeRequest request, PhysicsActorState[] states)
@@ -438,6 +640,9 @@ namespace BlackThunder.BlackPy
             var tokens = new HashSet<string>(_motions.Select(motion => motion.Command.Token), StringComparer.Ordinal);
             tokens.UnionWith(_completed.Except(request.AcknowledgedCompletions));
             var physics = new List<PhysicsCommand>();
+            var halted = new HashSet<string>(_actors.Where(entry => entry.Value.Halted)
+                .Select(entry => entry.Key), StringComparer.Ordinal);
+            var modes = states.ToDictionary(state => state.Id, state => (state.Mode, state.Trigger), StringComparer.Ordinal);
 
             foreach (SimulationCommand command in request.Commands)
             {
@@ -450,6 +655,21 @@ namespace BlackThunder.BlackPy
                 Number(command.Rotation, command.Kind == "rate" ? -double.MaxValue : -1000000,
                     command.Kind == "rate" ? double.MaxValue : 1000000, "회전 값");
                 Number(command.Forward, -double.MaxValue, double.MaxValue, "앞으로 값");
+                if (halted.Contains(command.Id) && command.Kind != "resize" && command.Kind != "visible"
+                    && command.Kind != "active") continue;
+                if (command.Kind == "halt")
+                {
+                    halted.Add(command.Id);
+                    var mode = modes[command.Id];
+                    physics.Add(new PhysicsCommand { Id = command.Id, Kind = "stop" });
+                    physics.Add(new PhysicsCommand
+                    {
+                        Id = command.Id, Kind = "mode", Trigger = mode.Trigger,
+                        Mode = mode.Mode == "물리" ? "충돌만" : mode.Mode,
+                    });
+                    continue;
+                }
+                if (command.Kind == "mode") modes[command.Id] = (command.Mode, command.Trigger);
                 if (command.Kind == "motion")
                 {
                     if (!Ready && !request.Ready) throw Invalid("이동은 시작 또는 이벤트 함수 안에서 사용해 주세요.");
@@ -465,7 +685,8 @@ namespace BlackThunder.BlackPy
                 {
                     if (command.Source == null || command.Source.Length > 100 || command.Generation < 0
                         || command.Revision < 0 || !(command.Source.StartsWith("key:", StringComparison.Ordinal)
-                            || command.Source == "keyboard" || command.Source == "pointer" || command.Source.StartsWith("contact:", StringComparison.Ordinal)))
+                            || command.Source == "keyboard" || command.Source == "pointer" || command.Source == "update"
+                            || command.Source.StartsWith("contact:", StringComparison.Ordinal)))
                         throw Invalid("유지 이동의 입력과 순서 번호를 확인해 주세요.");
                 }
                 else physics.Add(command);
@@ -473,12 +694,20 @@ namespace BlackThunder.BlackPy
             return physics.ToArray();
         }
 
-        private PhysicsActorState[] States() => _actors.Values.Select(actor => Copy(actor.State)).ToArray();
+        private PhysicsActorState[] States() => _actors.Values.Select(Copy).ToArray();
+
+        private static PhysicsActorState Copy(Actor actor)
+        {
+            var state = Copy(actor.State);
+            if (actor.Halted && state.Mode == "물리") state.Mode = "충돌만";
+            return state;
+        }
 
         private static PhysicsActorState Copy(PhysicsActorState actor) => new()
         {
             Id = actor.Id, X = actor.X, Y = actor.Y, Width = actor.Width, Height = actor.Height,
-            Mode = actor.Mode, Mass = actor.Mass, Gravity = actor.Gravity, Visible = actor.Visible,
+            Mode = actor.Mode, Mass = actor.Mass, Gravity = actor.Gravity,
+            Visible = actor.Visible, Active = actor.Active,
             Heading = actor.Heading, Trigger = actor.Trigger,
         };
 

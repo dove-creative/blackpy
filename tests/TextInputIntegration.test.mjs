@@ -30,7 +30,7 @@ test("top-level input preserves text and supports sequential numeric conversion 
     // Top-level commands such as print are skipped; only assignments run before start.
     await host.write('대답 = input("이름은?")\nprint("SKIPPED")\n' +
         '거리 = int(input("거리?"))\n비율 = float(input())\n' +
-        'def 시작():\n    print("NAME", repr(대답))\n    print("RESULT", 거리 * 비율)\n' +
+        'def 시작했을_때():\n    print("NAME", repr(대답))\n    print("RESULT", 거리 * 비율)\n' +
         '    말하기(대답, 시간=None)\n',);
     await host.run();
     const name = await waitForPrompt("이름은?");
@@ -54,7 +54,7 @@ test("top-level input preserves text and supports sequential numeric conversion 
 },);
 
 test("empty and whitespace answers are returned without trimming", async () => {
-    await host.write('def 시작():\n    첫째 = input("빈 답")\n    둘째 = input("공백 답")\n' +
+    await host.write('def 시작했을_때():\n    첫째 = input("빈 답")\n    둘째 = input("공백 답")\n' +
         '    print("EMPTY", len(첫째), 첫째 == "")\n' +
         '    print("SPACES", len(둘째), 둘째 == "   ")\n',);
     await host.run();
@@ -67,7 +67,7 @@ test("empty and whitespace answers are returned without trimming", async () => {
 },);
 
 test("accepted answers echo exact prompt and text before resumed code, including an empty prompt", async () => {
-    await host.write('def 시작():\n    print("BEFORE")\n    input("<b>질문</b>: ")\n' +
+    await host.write('def 시작했을_때():\n    print("BEFORE")\n    input("<b>질문</b>: ")\n' +
         '    print("AFTER FIRST")\n    input()\n    print("AFTER SECOND")\n',);
     await host.run();
     const first = await waitForPrompt("<b>질문</b>: ");
@@ -86,7 +86,7 @@ test("accepted answers echo exact prompt and text before resumed code, including
 },);
 
 test("input in an event helper suspends only its caller while movement and other events continue", async () => {
-    await host.write('def 시작():\n    print("READY")\n' +
+    await host.write('def 시작했을_때():\n    print("READY")\n' +
         '\ndef 질문하기():\n    return input("클릭 질문")\n' +
         '\ndef 자신_클릭():\n    대답 = 질문하기()\n    print("ANSWER", 대답)\n' +
         '\ndef 키_누름(누른_키):\n    print("KEY", 누른_키)\n',
@@ -111,8 +111,8 @@ test("input in an event helper suspends only its caller while movement and other
 },);
 
 test("concurrent actors receive answers in request order without sharing their values", async () => {
-    await host.write('def 시작():\n    대답 = input("고양이 질문")\n    print("CAT", 대답)\n',
-        'def 시작():\n    대답 = input("자동차 질문")\n    print("CAR", 대답)\n',);
+    await host.write('def 시작했을_때():\n    대답 = input("고양이 질문")\n    print("CAT", 대답)\n',
+        'def 시작했을_때():\n    대답 = input("자동차 질문")\n    print("CAR", 대답)\n',);
     await host.run();
     const first = await waitForPrompt("고양이 질문");
     assert.equal(first.actor, "고양이");
@@ -130,7 +130,7 @@ test("concurrent actors receive answers in request order without sharing their v
 },);
 
 test("two browser connections can submit a prompt only once", async () => {
-    await host.write('def 시작():\n    대답 = input("한 번만")\n' +
+    await host.write('def 시작했을_때():\n    대답 = input("한 번만")\n' +
         '    print("ACCEPTED", 대답)\n    기다리기(0.3)\n',);
     await host.run();
     const prompt = await waitForPrompt("한 번만");
@@ -153,7 +153,7 @@ test("two browser connections can submit a prompt only once", async () => {
 },);
 
 test("stop clears a pending prompt and restart rejects answers from the previous run", async () => {
-    await host.write('def 시작():\n    대답 = input("이전 질문")\n    print("OLD", 대답)\n');
+    await host.write('def 시작했을_때():\n    대답 = input("이전 질문")\n    print("OLD", 대답)\n');
     await host.run();
     const previous = await waitForPrompt("이전 질문");
     await host.stop();
@@ -163,7 +163,7 @@ test("stop clears a pending prompt and restart rejects answers from the previous
     assert.equal((await submitAnswer(previous, "중지 뒤 답")).status, 409);
     assert.doesNotMatch(host.text(), /이전 질문|중지 뒤 답/);
 
-    await host.write('def 시작():\n    대답 = input("새 질문")\n    print("NEW", 대답)\n');
+    await host.write('def 시작했을_때():\n    대답 = input("새 질문")\n    print("NEW", 대답)\n');
     await host.run("/api/restart");
     const current = await waitForPrompt("새 질문");
     assert.notEqual(current.runId, previous.runId);
@@ -179,7 +179,7 @@ test("stop clears a pending prompt and restart rejects answers from the previous
 },);
 
 test("continuous events report a student error instead of queuing input every frame", async () => {
-    await host.write('def 시작():\n    print("READY")\n' +
+    await host.write('def 시작했을_때():\n    print("READY")\n' +
         '\ndef 키_누름_중(누른_키들):\n    input("반복 질문")\n',);
     await host.run();
     await host.wait(() => host.text().includes("READY"), "continuous handler ready");

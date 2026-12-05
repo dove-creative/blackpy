@@ -35,6 +35,7 @@ namespace BlackThunder.BlackPy
         public string Type { get; set; } = "snapshot";
         public string Status { get; set; } = "ready";
         public string? RunId { get; set; }
+        public string? PreparationId { get; set; }
         public SceneState Scene { get; set; } = new();
         public string? Error { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -47,6 +48,7 @@ namespace BlackThunder.BlackPy
             Type = includeOutput ? "snapshot" : "state",
             Status = Status,
             RunId = RunId,
+            PreparationId = PreparationId,
             Scene = Scene,
             Error = Error,
             Output = includeOutput ? Output : null,

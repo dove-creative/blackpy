@@ -51,7 +51,7 @@ test("display binding persists, follows two actors, and is locked during a run",
 test("stage globals connect two actors and reset on restart", async () => {
     await host.write(
         'def 자신_클릭():\n    global 점수\n    점수 += 1\n    말하기(점수, 시간=None)\n',
-        'def 시작():\n    말하기(점수, 시간=None)\n' +
+        'def 시작했을_때():\n    말하기(점수, 시간=None)\n' +
         'def 자신_클릭():\n    말하기(점수, 시간=None)\n',
         '점수 = 0\n',
     );
@@ -76,7 +76,7 @@ test("stage globals connect two actors and reset on restart", async () => {
 });
 
 test("a start loop moves in 0.1 steps until space is held", async () => {
-    await host.write('def 시작():\n    while True:\n        앞으로(0.1)\n' +
+    await host.write('def 시작했을_때():\n    while True:\n        앞으로(0.1)\n' +
         '        if "스페이스" in 누른_키들_가져오기():\n            break\n    말하기("문이 열립니다!", 시간=None)\n',);
     await host.run();
     await host.wait(() => host.sprite()?.x > -99.8, "bus starts moving");
@@ -90,11 +90,11 @@ test("a start loop moves in 0.1 steps until space is held", async () => {
 },);
 
 test("background ignores actor functions while actor movement and shared commands still run", async () => {
-    const commonSource = 'def 시작():\n    앞으로(40)\n    왼쪽_돌기(90)\n    말하기("완료", 시간=None)\n';
-    const background = 'def 시작():\n    앞으로(100)\n    오른쪽으로돌기(90)\n    좌표로(100, 100)\n' +
+    const commonSource = 'def 시작했을_때():\n    앞으로(40)\n    왼쪽_돌기(90)\n    말하기("완료", 시간=None)\n';
+    const background = 'def 시작했을_때():\n    앞으로(100)\n    오른쪽으로돌기(90)\n    좌표로(100, 100)\n' +
         '    바라보기(90)\n    속도_변경(2)\n    크기_바꾸기(1)\n    크기_정하기(2)\n' +
         '    가시성_설정(False)\n    물리_설정("물리")\n    무게_설정(10)\n    힘_작용(90, 10)\n' +
-        '    정지()\n    이름_정하기("다른 배경")\n' + commonSource.replace("def 시작():\n", "") +
+        '    정지()\n    이름_정하기("다른 배경")\n' + commonSource.replace("def 시작했을_때():\n", "") +
         '    기다리기(0.05)\n    객체_구하기("자동차").알리기("호출 완료")\n' +
         'def 닿는_중(목록):\n    raise RuntimeError("실행되면 안 됨")\n' +
         'def 키_누름_중(키):\n    앞으로(1)\n    오른쪽_돌기(90)\n    말하기(*키)\n';
@@ -132,7 +132,7 @@ test("held speech stays while the key is held and clears when it is released", a
 
 test("top-level commands are skipped while assignments and events run", async () => {
     await host.write('위치 = (40, 50)\n말하기("함수 밖", 시간=None)\n앞으로(100)\nprint("TOP_LEVEL")\n' +
-        'def 시작():\n    print("START_RAN")\n    말하기("시작", 시간=None)\n',);
+        'def 시작했을_때():\n    print("START_RAN")\n    말하기("시작", 시간=None)\n',);
     await host.run();
     await host.wait(() => host.sprite()?.speech === "시작", "start event runs");
     assert.equal(host.state.error, null);
@@ -155,9 +155,9 @@ test("key event speech joins the pressed key with its message", async () => {
 },);
 
 test("timed speech accepts mixed values, waits for its caller and leaves other actors running", async () => {
-    await host.write('def 시작():\n    말하기("점수", 3, 시간=0.5)\n    print("SPEECH_DONE")\n',
-        'def 시작():\n    바라보기(0)\n    앞으로(100)\n',
-        'def 시작():\n    말하기("준비", 1.5, 시간=0.25)\n',);
+    await host.write('def 시작했을_때():\n    말하기("점수", 3, 시간=0.5)\n    print("SPEECH_DONE")\n',
+        'def 시작했을_때():\n    바라보기(0)\n    앞으로(100)\n',
+        'def 시작했을_때():\n    말하기("준비", 1.5, 시간=0.25)\n',);
     await host.run();
     await host.wait(() => host.sprite()?.speech === "점수 3" && host.sprite("자동차")?.x > 155,
         "other actor moves while speech is waiting",);
@@ -261,16 +261,16 @@ test("contact enter, every-frame stay and exit carry the matching names", async 
     const project = defaultProject();
     project.actors[0].x = 0;
     project.actors[1].x = 0;
-    await host.write('def 닿았을_때(이름_리스트):\n    print("ENTER", 이름_리스트)\n' +
+    await host.write('def 닿았을_때(상대):\n    print("ENTER", 상대)\n' +
         '\ndef 닿는_중(이름_리스트):\n    print("STAY", 이름_리스트)\n' +
-        '\ndef 닿는_중_종료(이름_리스트):\n    print("EXIT", 이름_리스트)\n',
+        '\ndef 닿는_중_종료(상대):\n    print("EXIT", 상대)\n',
         'def 키_누름(누른_키):\n    가시성 = False\n', "", project,);
     await host.run();
     await host.wait(() => (host.text().match(/STAY/g)?.length || 0) >= 3, "contact stay");
-    assert.match(host.text(), /ENTER.*자동차/);
+    assert.match(host.text(), /^ENTER 자동차$/m);
     await host.input("keydown", { key: "스페이스" });
     await host.wait(() => host.text().includes("EXIT"), "contact exit");
-    assert.match(host.text(), /EXIT.*자동차/);
+    assert.match(host.text(), /^EXIT 자동차$/m);
     assert.equal(host.text().match(/ENTER/g)?.length, 1);
     assert.equal(host.text().match(/EXIT/g)?.length, 1);
 },);

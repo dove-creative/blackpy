@@ -369,7 +369,7 @@
     }
 
     function drawSprite(context, sprite, image = null, showLabels = true) {
-        if (!sprite.visible) return;
+        if (sprite.active === false || !sprite.visible) return;
         const painters = {
             car: drawCar, cat: drawCat, rabbit: drawRabbit, ball: drawBall, bat: drawBat,
             ghost: drawGhost, star: drawStar, basket: drawBasket, paddle: drawPaddle,
@@ -382,7 +382,7 @@
 
         context.save();
         context.translate(x, y);
-        context.rotate(-sprite.heading * Math.PI / 180);
+        context.rotate(-(sprite.heading + (sprite.drawingHeadingOffset ?? 0)) * Math.PI / 180);
         context.scale(sprite.width / 100 * (sprite.flipHorizontal ? -1 : 1),
             sprite.height / 100 * (sprite.flipVertical ? -1 : 1),);
         context.lineJoin = "round";
@@ -410,7 +410,7 @@
     }
 
     function drawSpeech(context, sprite) {
-        if (!sprite.visible || !sprite.speech) return;
+        if (sprite.active === false || !sprite.visible || !sprite.speech) return;
         context.save();
         context.font = '20px "Malgun Gothic", sans-serif';
         context.textAlign = "left";
@@ -440,12 +440,19 @@
     }
 
     function draw(context, scene, images = {}, options = {}) {
-        const backgroundImage = images.background && scene.background === images.backgroundKind
-            ? images.background : null;
+        const backgroundImage = "backgroundImage" in scene
+            ? images.byName?.get(scene.backgroundImage) || null
+            : images.background && scene.background === images.backgroundKind ? images.background : null;
         context.drawImage(backgroundImage || background(scene.background), 0, 0, width, height);
 
+        for (const stamp of scene.stamps || []) {
+            drawSprite(context, stamp, images.byName?.get(stamp.image) || null, false);
+        }
+
         for (const sprite of scene.sprites) {
-            drawSprite(context, sprite, images.actors?.get(sprite.id) || null, options.showLabels !== false);
+            const image = "image" in sprite
+                ? images.byName?.get(sprite.image) || null : images.actors?.get(sprite.id) || null;
+            drawSprite(context, sprite, image, options.showLabels !== false);
         }
 
         for (const sprite of scene.sprites) {
@@ -457,5 +464,53 @@
         }
     }
 
-    window.BlackPySceneRenderer = Object.freeze({ draw });
+    function rasterizeAsset(asset, image = null) {
+        const layer = document.createElement("canvas");
+        const padding = 0.54;
+        let bounds = { minX: -0.5, minY: -0.5, maxX: 0.5, maxY: 0.5 };
+
+        if (asset.kind === "background") {
+            layer.width = width;
+            layer.height = height;
+        } else if (asset.kind === "sprite") {
+            layer.width = layer.height = 512;
+            bounds = { minX: -padding, minY: -padding, maxX: padding, maxY: padding };
+        } else if (asset.kind === "image" && image?.naturalWidth > 0 && image?.naturalHeight > 0) {
+            const scale = Math.min(1, 2048 / Math.max(image.naturalWidth, image.naturalHeight));
+            layer.width = Math.max(1, Math.round(image.naturalWidth * scale));
+            layer.height = Math.max(1, Math.round(image.naturalHeight * scale));
+        } else {
+            throw new Error("색을 확인할 그림을 준비하지 못했어요.");
+        }
+
+        const pixels = layer.getContext("2d", { willReadFrequently: true, colorSpace: "srgb" });
+        if (!pixels) throw new Error("이 브라우저에서 그림의 색을 읽을 수 없어요.");
+
+        if (asset.kind === "background") {
+            pixels.drawImage(background(asset.name), 0, 0, width, height);
+        } else if (asset.kind === "sprite") {
+            const colors = {
+                car: "#ef7857", cat: "#ffbb55", rabbit: "#f0e9ff", ball: "#f78d38",
+                bat: "#9a85d9", ghost: "#ddd9ff", star: "#ffd65a", basket: "#c88d50",
+                paddle: "#479cb3", rocket: "#e5846c", flag: "#76bc73", planet: "#6aa7d5",
+            };
+            if (!colors[asset.name]) throw new Error("준비된 캐릭터 그림을 사용해 주세요.");
+            // Keep the nominal sprite box and the strokes outside it in the same coordinate system.
+            pixels.translate(layer.width / 2, layer.height / 2);
+            pixels.scale(layer.width / (padding * 200), layer.height / (padding * 200));
+            drawSprite(pixels, {
+                kind: asset.name, color: colors[asset.name], visible: true,
+                x: -width / 2, y: height / 2, width: 100, height: 100, heading: 0,
+            }, null, false);
+        } else {
+            pixels.drawImage(image, 0, 0, layer.width, layer.height);
+        }
+
+        return {
+            width: layer.width, height: layer.height, ...bounds,
+            rgba: pixels.getImageData(0, 0, layer.width, layer.height).data,
+        };
+    }
+
+    window.BlackPySceneRenderer = Object.freeze({ draw, rasterizeAsset });
 })();

@@ -26,7 +26,7 @@ class SimulationBridgeTests(unittest.IsolatedAsyncioTestCase):
         return runtime
 
     async def test_start_waits_for_the_initial_scene_to_be_registered(self):
-        runtime = await self.prepare('시작됨 = False\ndef 시작():\n    global 시작됨\n    시작됨 = True\n')
+        runtime = await self.prepare('시작됨 = False\ndef 시작했을_때():\n    global 시작됨\n    시작됨 = True\n')
 
         async def initialized():
             return
@@ -50,7 +50,7 @@ class SimulationBridgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_motion_is_sent_once_and_resumes_with_resolved_pose(self):
         runtime = await self.prepare(
-            '결과 = []\ndef 시작():\n    앞으로(100)\n    결과.append(위치)\n',
+            '결과 = []\ndef 시작했을_때():\n    앞으로(100)\n    결과.append(위치)\n',
         )
         requests = []
 
@@ -158,7 +158,7 @@ class SimulationBridgeTests(unittest.IsolatedAsyncioTestCase):
         runtime.accept_remote(result, 0.5, True)
         await settle()
         self.assertEqual(runtime.actors[0].namespace["기록"],
-                         [("시작", ["자동차"]), ("끝", ["자동차"])],)
+                         [("시작", "자동차"), ("끝", "자동차")],)
         self.assertEqual(runtime.contact_ack, 2)
 
     async def test_multiple_contact_cycles_survive_one_exchange_and_waiting_handlers(self):

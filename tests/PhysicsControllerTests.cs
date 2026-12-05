@@ -25,7 +25,7 @@ namespace BlackThunder.BlackPy.Tests
             var resting = Step(3, new[] { actor }).Actors[0];
             Assert.That(resting.Y, Is.EqualTo(-275).Within(0.8));
             Assert.That(resting.X, Is.EqualTo(0).Within(0.001));
-            Assert.That(resting.Contacts, Is.Empty, "Stage walls are not student objects.");
+            Assert.That(resting.Contacts, Is.EqualTo(new[] { "bottom-wall" }));
         }
 
         [Test]

@@ -24,7 +24,7 @@ class AutostartTests(unittest.TestCase):
         self.project = self.root / "한글 실습"
         self.project.mkdir()
         self.script = self.project / "고양이.py"
-        self.script.write_text("def 시작():\n    말하기('안녕')\n", encoding="utf-8")
+        self.script.write_text("def 시작했을_때():\n    말하기('안녕')\n", encoding="utf-8")
         self.config = self.project / "project.json"
         self.config.write_text(json.dumps({
             "background": {"file": "배경.py"}, "actors": [],

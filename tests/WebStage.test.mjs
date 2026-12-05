@@ -30,7 +30,7 @@ function eventTarget(extra = {}) {
     };
 }
 
-function browser({ clipboardError, definition = project, displayError = false } = {}) {
+function browser({ clipboardError, definition = project, displayError = false, prepareAssets } = {}) {
     const elements = new Map();
     const requests = [];
     const copied = [];
@@ -70,9 +70,14 @@ function browser({ clipboardError, definition = project, displayError = false } 
     const window = eventTarget({
         location: { hash: "#token=abc", protocol: "http:", host: "127.0.0.1:1234" },
         requestAnimationFrame() {}, devicePixelRatio: 2, setTimeout,
+        BlackPyColorAssets: { prepare: prepareAssets || (async () => ({
+            preparationId: "prepared", project: definition, images: new Map(), dispose() {},
+        })) },
     },);
     const context = vm.createContext({
-        window, document, WebSocket, URLSearchParams, AbortController, AbortSignal,
+        window, document, WebSocket, URLSearchParams, AbortController, AbortSignal, Error,
+        URL: { createObjectURL: blob => "blob:" + blob.name, revokeObjectURL() {} },
+        Image: class { async decode() {} },
         setTimeout, clearTimeout,
         navigator: { clipboard: { async writeText(code) {
             if (clipboardError) throw new Error("복사를 허용해 주세요.");
@@ -83,6 +88,8 @@ function browser({ clipboardError, definition = project, displayError = false } 
         }),
         async fetch(url, options) {
             requests.push({ url, body: options.body ? JSON.parse(options.body) : null });
+            if (url.startsWith("/api/image?") || url.startsWith("/api/color-assets/image?"))
+                return { ok: true, status: 200, blob: async () => ({ name: url }) };
             if (url === "/api/display") {
                 if (displayError) return { ok: false, status: 400, json: async () => ({ error: "변수 이름만 입력해 주세요." }) };
                 const packet = JSON.parse(options.body);
@@ -95,12 +102,26 @@ function browser({ clipboardError, definition = project, displayError = false } 
     },);
     for (const source of scripts) vm.runInContext(source, context);
     socket.emit("open");
-    const state = (runId, status = "running", scene = null, output) => socket.emit("message", {
-        data: JSON.stringify({ type: "snapshot", runId, status, scene, output }),
+    const state = (runId, status = "running", scene = null, output, preparationId = null) => socket.emit("message", {
+        data: JSON.stringify({ type: "snapshot", runId, status, scene, output, preparationId }),
     },);
     const inputs = () => requests.filter(request => request.url === "/api/input").map(request => request.body);
     return { document, window, element, requests, state, inputs, copied, captured };
 }
+
+test("project loading fetches every distinct costume image before switching or stamping", async () => {
+    const app = browser({ definition: {
+        background: { file: "배경.py", kind: "plain", costumes: [{ image: "무대.svg" }, { kind: "city" }] },
+        actors: [{ name: "토핑", file: "토핑.py", kind: "ball", image: "기존.svg", costumes: [
+            { image: "토마토.svg" }, { image: "치즈.svg" }, { image: "토마토.svg" }, { kind: "star" },
+        ] }],
+    } });
+    app.state(null, "ready");
+    await setImmediate();
+    const loaded = app.requests.filter(request => request.url.startsWith("/api/image?"))
+        .map(request => decodeURIComponent(request.url.split("name=")[1]));
+    assert.deepEqual(loaded.sort(), ["무대.svg", "기존.svg", "토마토.svg", "치즈.svg"].sort());
+});
 
 test("idle display opens the console, saves a name, and closes on run or cancel", async () => {
     const app = browser({ definition: { ...project, displays: [{ name: "점수판", variable: "", y: 200 }] } });
@@ -167,13 +188,13 @@ test("left press captures pointer and an outside release uses bounded stage coor
     const app = browser();
     app.state("one");
     const canvas = app.element("stage");
-    assert.equal(canvas.emit("pointerdown", { button: 2, pointerId: 7, clientX: 211, clientY: 171 }), false);
-    canvas.emit("pointerdown", { button: 0, pointerId: 7, clientX: 211, clientY: 171 });
+    assert.equal(canvas.emit("pointerdown", { button: 1, pointerId: 7, clientX: 211, clientY: 171 }), false);
+    canvas.emit("pointerdown", { button: 0, buttons: 1, pointerId: 7, clientX: 211, clientY: 171 });
     assert.equal(app.captured.has(7), true);
-    canvas.emit("pointermove", { pointerId: 7, clientX: 411, clientY: 21 });
-    canvas.emit("pointerup", { button: 0, pointerId: 8, clientX: 900, clientY: 900 });
+    canvas.emit("pointermove", { buttons: 1, pointerId: 7, clientX: 411, clientY: 21 });
+    canvas.emit("pointerup", { button: 0, buttons: 0, pointerId: 8, clientX: 900, clientY: 900 });
     assert.equal(app.captured.has(7), true);
-    canvas.emit("pointerup", { button: 0, pointerId: 7, clientX: 900, clientY: 900 });
+    canvas.emit("pointerup", { button: 0, buttons: 0, pointerId: 7, clientX: 900, clientY: 900 });
     assert.equal(app.captured.has(7), false);
     await setImmediate();
     assert.deepEqual(app.inputs(), [
@@ -204,6 +225,35 @@ test("start and restart move focus to the stage so the first key reaches the new
     assert.match(app.element("input-hint").textContent, /바로 키보드/);
 },);
 
+test("run waits for the asset preparation and sends its identity", async () => {
+    let finishPreparation;
+    const app = browser({ prepareAssets: () => new Promise(resolve => { finishPreparation = resolve; }) });
+    app.state(null, "ready");
+    await setImmediate();
+    app.element("start-button").emit("click");
+    await setImmediate();
+    assert.ok(!app.requests.some(request => request.url === "/api/run"));
+    assert.equal(app.element("start-button").disabled, true);
+    finishPreparation({ preparationId: "frozen", project, images: new Map(), dispose() {} });
+    await setImmediate();
+    assert.deepEqual(app.requests.find(request => request.url === "/api/run").body, { preparationId: "frozen" });
+    const before = app.requests.filter(request => request.url === "/api/project").length;
+    app.state("new", "running", null, undefined, "frozen");
+    await setImmediate();
+    assert.equal(app.requests.filter(request => request.url === "/api/project").length, before);
+});
+
+test("asset preparation failure prevents run and leaves an actionable error", async () => {
+    const app = browser({ prepareAssets: async () => { throw new Error("그림을 읽지 못했어요."); } });
+    app.state(null, "ready");
+    await setImmediate();
+    app.element("start-button").emit("click");
+    await setImmediate();
+    assert.ok(!app.requests.some(request => request.url === "/api/run"));
+    assert.match(app.element("notice").textContent, /그림을 읽지 못했어요/);
+    assert.equal(app.element("start-button").disabled, false);
+});
+
 test("focus loss resets held input and completed runs accept neither keys nor presses", async () => {
     const app = browser();
     app.state("one");
@@ -218,7 +268,7 @@ test("focus loss resets held input and completed runs accept neither keys nor pr
     canvas.focus();
     assert.equal(canvas.emit("keydown", { key: "a", code: "KeyA" }), false);
     assert.equal(canvas.emit("pointerdown", { button: 0, pointerId: 1, clientX: 211, clientY: 171 }), false);
-    assert.equal(canvas.emit("contextmenu"), false);
+    assert.equal(canvas.emit("contextmenu"), true);
     await setImmediate();
     assert.equal(app.inputs().length, 2);
 },);
@@ -226,7 +276,7 @@ test("focus loss resets held input and completed runs accept neither keys nor pr
 test("common palette needs no object selection and does not send runtime input", async () => {
     const app = browser();
     await setImmediate();
-    assert.equal(app.element("categories").children.length, 7);
+    assert.equal(app.element("categories").children.length, 8);
     const html = await readFile(new URL("index.html", root), "utf8");
     assert.doesNotMatch(html, /target-select|target-file|누구의 코드를/);
     assert.match(html, /<link rel="icon" href="favicon\.svg" type="image\/svg\+xml">/);
@@ -264,7 +314,7 @@ test("all actor positions and live lookup names update without object selection"
     ],);
     app.element("categories").children[5].emit("click");
     const positionCard = app.element("command-cards").children
-        .find(card => card.children[0]?.textContent === "다른 캐릭터의 위치");
+        .find(card => card.children[0]?.textContent === "위치 구하기");
     positionCard.children[1].emit("click");
     await setImmediate();
     assert.deepEqual(app.copied, ['위치_구하기("고양이 \\"하나\\"")']);
@@ -272,7 +322,7 @@ test("all actor positions and live lookup names update without object selection"
     await setImmediate();
     assert.match(app.element("position-report").children[0].textContent, /^고양이 ·/);
     const resetCard = app.element("command-cards").children
-        .find(card => card.children[0]?.textContent === "다른 캐릭터의 위치");
+        .find(card => card.children[0]?.textContent === "위치 구하기");
     resetCard.children[1].emit("click");
     await setImmediate();
     assert.equal(app.copied.at(-1), '위치_구하기("고양이")');

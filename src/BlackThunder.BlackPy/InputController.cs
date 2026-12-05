@@ -153,8 +153,8 @@ namespace BlackThunder.BlackPy
             {
                 case "pointerdown":
                 case "pointerup":
-                    if (request.Button != "왼쪽")
-                        throw new BlackPyException(400, "마우스 왼쪽 버튼을 사용해 주세요.");
+                    if (request.Button != "왼쪽" && request.Button != "오른쪽")
+                        throw new BlackPyException(400, "마우스 왼쪽 또는 오른쪽 버튼을 사용해 주세요.");
                     if (request.Key.Length != 0)
                         throw new BlackPyException(400, "클릭에는 키 이름을 넣지 않습니다.");
                     break;

@@ -37,11 +37,11 @@ def timed_request(self, connection, method, endpoint, payload=None):
         finished = time.perf_counter()
         profile["requests"].setdefault(endpoint.split("?")[0], []).append(
             [finished, (finished - start) * 1000])
-async def timed_exchange(scene, actors, commands, ready, ack, contact_ack):
+async def timed_exchange(scene, actors, commands, ready, ack, contact_ack, queries=None):
     global last_flush
     if ${exchangeDelay} > 0:
         await asyncio.to_thread(time.sleep, ${exchangeDelay})
-    result = await original_exchange(scene, actors, commands, ready, ack, contact_ack)
+    result = await original_exchange(scene, actors, commands, ready, ack, contact_ack, queries)
     finished = time.perf_counter()
     if ready:
         profile["frames"].append(finished)
@@ -55,7 +55,7 @@ runtime_module.HttpTransport.request = timed_request
 script_runtime.remote_exchange = timed_exchange
 `;
 const background = path.join(workspace, "배경.py");
-await writeFile(background, `exec(${JSON.stringify(probe)}, {"script_runtime": 말하기.__self__.runtime})\n` +
+await writeFile(background, `계측_준비 = exec(${JSON.stringify(probe)}, {"script_runtime": 말하기.__self__.runtime})\n` +
     await readFile(background, "utf8"),);
 
 function summarize(values) {

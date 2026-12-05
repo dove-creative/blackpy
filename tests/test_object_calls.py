@@ -19,7 +19,7 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
             'def 계산(값, *, 배율=2):\n'
             '    위치 = (값, 30)\n    기다리기(0.2)\n'
             '    가시성_설정(False)\n    return 값 * 배율\n',
-            '결과 = []\ndef 시작():\n'
+            '결과 = []\ndef 시작했을_때():\n'
             '    결과.append("시작")\n'
             '    결과.append(객체_구하기("고양이").계산(7, 배율=3))\n'
             '    결과.append("끝")\n',
@@ -47,7 +47,7 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
         runtime = await self.prepare(
             'def 값():\n    return 42\n',
             '대상 = 객체_구하기("고양이")\n'
-            'def 시작():\n    global 결과\n    결과 = 대상.값()\n',
+            'def 시작했을_때():\n    global 결과\n    결과 = 대상.값()\n',
         )
         runtime.start()
         await settle()
@@ -56,7 +56,7 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
     async def test_nested_calls_use_each_file_and_can_call_background(self):
         runtime = await self.prepare(
             'def 값():\n    return 이름\n'
-            'def 시작():\n    global 결과\n'
+            'def 시작했을_때():\n    global 결과\n'
             '    결과 = 객체_구하기("자동차").값()\n',
             'def 값():\n    return 이름\n',
             'def 값():\n    return (이름, 객체_구하기("배경").값(), '
@@ -87,7 +87,7 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
             '기록 = []\ndef 받기(값):\n'
             '    기록.append(값)\n    기다리기(0.2)\n'
             'def 키_누름(키):\n    기록.append("키")\n',
-            'def 시작():\n'
+            'def 시작했을_때():\n'
             '    객체_구하기("고양이").받기(1)\n'
             '    객체_구하기("고양이").받기(1)\n',
         )
@@ -128,8 +128,8 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
             MOVEMENT.reset(token)
             EXECUTION.reset(context)
 
-    async def test_broadcast_is_no_longer_a_command_or_event(self):
+    async def test_broadcast_command_does_not_restore_the_old_event_name(self):
         runtime = await self.prepare('def 방송_받기(신호):\n    pass\n')
-        self.assertNotIn("방송하기", runtime.actors[0].commands())
+        self.assertIn("방송하기", runtime.actors[0].commands())
         self.assertNotIn("방송_받기", runtime.actors[0].handlers)
         self.assertFalse(runtime.persistent)
