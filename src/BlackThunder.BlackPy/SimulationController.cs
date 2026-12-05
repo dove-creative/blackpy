@@ -351,26 +351,20 @@ namespace BlackThunder.BlackPy
             switch (input.Kind)
             {
                 case "keydown":
-                    if (!_keys.ContainsKey(input.Key))
-                    {
-                        _keys.Add(input.Key, ++_generation);
-                        KeyboardChanged();
-                    }
-                    input.Generation = _keys[input.Key];
+                    input.Generation = PressKey(input.Key);
                     break;
                 case "keyup":
-                    _keys.TryGetValue(input.Key, out var generation);
-                    input.Generation = generation;
-                    if (_keys.Remove(input.Key)) KeyboardChanged();
-                    RemoveRates("key:" + input.Key);
+                    input.Generation = ReleaseKey(input.Key);
                     break;
                 case "pointerdown" when input.Button == "오른쪽":
                     input.TargetId = Hit(input.X, input.Y);
-                    input.Generation = ++_generation;
+                    input.Generation = PressKey("마우스_오른쪽");
                     break;
                 case "pointerup" when input.Button == "오른쪽":
+                    input.Generation = ReleaseKey("마우스_오른쪽");
                     break;
                 case "pointerdown":
+                    PressKey("마우스_왼쪽");
                     if (_pointerId == null)
                     {
                         _pointerId = Hit(input.X, input.Y);
@@ -380,6 +374,7 @@ namespace BlackThunder.BlackPy
                     input.Generation = _pointerGeneration;
                     break;
                 case "pointerup":
+                    ReleaseKey("마우스_왼쪽");
                     input.TargetId = _pointerId;
                     input.Generation = _pointerGeneration;
                     _pointerId = null;
@@ -395,6 +390,25 @@ namespace BlackThunder.BlackPy
                     input.Generation = _generation;
                     break;
             }
+        }
+
+        private long PressKey(string key)
+        {
+            if (!_keys.ContainsKey(key))
+            {
+                _keys.Add(key, ++_generation);
+                KeyboardChanged();
+            }
+
+            return _keys[key];
+        }
+
+        private long ReleaseKey(string key)
+        {
+            _keys.TryGetValue(key, out var generation);
+            if (_keys.Remove(key)) KeyboardChanged();
+            RemoveRates("key:" + key);
+            return generation;
         }
 
         private void KeyboardChanged()

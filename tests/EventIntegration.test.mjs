@@ -238,7 +238,8 @@ test("click ownership stays captured and background only receives empty-space pr
 },);
 
 test("same-key callbacks are suppressed while other keys and sequential object calls proceed", async () => {
-    await host.write('def 키_누름(누른_키):\n    print("KEY", 누른_키)\n    앞으로(60)\n' +
+    await host.write('def 키_누름(누른_키):\n    print("KEY", 누른_키)\n' +
+        '    if 누른_키 == "오른쪽" or 누른_키 == "위":\n        앞으로(60)\n' +
         '\ndef 받기(내용):\n    print("CALL", 내용)\n    기다리기(0.3)\n', "",
         'def 자신_클릭():\n    객체_구하기("고양이").받기("A")\n    객체_구하기("고양이").받기("A")\n    객체_구하기("고양이").받기("B")\n',);
     await host.run();
@@ -255,6 +256,93 @@ test("same-key callbacks are suppressed while other keys and sequential object c
     assert.equal(host.text().match(/KEY 위/g)?.length, 1);
     assert.equal(host.text().match(/CALL A/g)?.length, 2);
     assert.ok(Math.abs(host.sprite().x - 20) < 0.1, "Two relative moves must add 120 units");
+},);
+
+test("mouse buttons share key events and queries while self click ownership stays independent", async () => {
+    const source = `import json
+
+
+def 시작했을_때():
+    print("MOUSE_READY", 이름)
+
+
+def 키_누름(키):
+    print("MOUSE_DOWN", 이름, 키)
+
+
+def 키_누름_중(키들):
+    print("MOUSE_HELD", 이름, json.dumps([키들, 누른_키들_가져오기()], ensure_ascii=False))
+
+
+def 키_누름_끝(키):
+    print("MOUSE_UP", 이름, 키)
+
+
+def 자신_클릭():
+    print("SELF_LEFT", 이름)
+
+
+def 자신_클릭_중():
+    print("SELF_HELD", 이름)
+
+
+def 자신_클릭_끝():
+    print("SELF_UP", 이름)
+
+
+def 자신_우클릭():
+    print("SELF_RIGHT", 이름)
+`;
+    await host.write(source, source, source);
+    await host.run();
+    await host.wait(() => ["배경", "고양이", "자동차"].every(name => host.text().includes(`MOUSE_READY ${name}`)),
+        "all mouse test actors finish startup",);
+    const count = line => host.text().split("\n").filter(value => value === line).length;
+    const held = (name, keys) => host.text().split("\n").some(line => {
+        const prefix = `MOUSE_HELD ${name} `;
+        if (!line.startsWith(prefix)) return false;
+        const [eventKeys, queryKeys] = JSON.parse(line.slice(prefix.length));
+        return JSON.stringify(eventKeys) === JSON.stringify(keys) &&
+            JSON.stringify(queryKeys) === JSON.stringify(keys);
+    });
+    await host.input("keydown", { key: "a" });
+    await host.input("pointerdown", { button: "왼쪽", x: -100 });
+    await host.input("pointerdown", { button: "오른쪽", x: 150 });
+    await host.input("pointerdown", { button: "왼쪽", x: 150 });
+    await host.input("pointerdown", { button: "오른쪽", x: -100 });
+    const keys = ["a", "마우스_오른쪽", "마우스_왼쪽"];
+    await host.wait(() => ["배경", "고양이", "자동차"].every(name => held(name, keys)), "combined mouse and keyboard list");
+    for (const name of ["배경", "고양이", "자동차"]) {
+        for (const key of keys) assert.equal(count(`MOUSE_DOWN ${name} ${key}`), 1);
+    }
+    assert.equal(count("SELF_LEFT 고양이"), 1, host.text());
+    assert.equal(count("SELF_RIGHT 자동차"), 1, host.text());
+    assert.equal(count("SELF_LEFT 자동차"), 0);
+    assert.equal(count("SELF_RIGHT 고양이"), 0);
+    assert.ok(count("SELF_HELD 고양이") > 0);
+    await host.input("pointerup", { button: "왼쪽", x: 350, y: 250 });
+    await host.wait(() => held("고양이", ["a", "마우스_오른쪽"]) && count("SELF_UP 고양이") === 1,
+        "left release keeps the right mouse key",);
+    await host.input("reset");
+    await host.wait(() => count("MOUSE_UP 고양이 마우스_오른쪽") === 1 && count("MOUSE_UP 고양이 a") === 1,
+        "focus reset releases remaining inputs",);
+    const heldCount = host.text().split("\n").filter(line => line.startsWith("MOUSE_HELD ")).length;
+    await host.input("pointerup", { button: "오른쪽" });
+    await host.input("reset");
+    await pause(100);
+    assert.equal(count("MOUSE_UP 고양이 마우스_왼쪽"), 1);
+    assert.equal(count("MOUSE_UP 고양이 마우스_오른쪽"), 1);
+    assert.equal(host.text().split("\n").filter(line => line.startsWith("MOUSE_HELD ")).length, heldCount);
+
+    await host.run("/api/restart");
+    await host.wait(() => ["배경", "고양이", "자동차"].every(name => host.text().includes(`MOUSE_READY ${name}`)),
+        "mouse test actors restart without held inputs",);
+    await pause(80);
+    assert.doesNotMatch(host.text(), /MOUSE_HELD|SELF_HELD/);
+    await host.input("pointerdown", { button: "오른쪽", x: 350, y: 250 });
+    await host.wait(() => count("SELF_RIGHT 배경") === 1 && held("고양이", ["마우스_오른쪽"]),
+        "empty-space right click broadcasts the key after restart",);
+    await host.input("pointerup", { button: "오른쪽" });
 },);
 
 test("contact enter, every-frame stay and exit carry the matching names", async () => {

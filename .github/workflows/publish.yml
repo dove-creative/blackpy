@@ -22,7 +22,7 @@ on:
       expected_version:
         description: Exact package version to validate or publish
         required: true
-        default: 0.2.3
+        default: 0.2.4
         type: string
       publish:
         description: Publish the tested Windows wheel to PyPI

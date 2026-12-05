@@ -100,7 +100,8 @@ test("held movement survives blocked Python, releases immediately and rejects an
         '    if "오른쪽" in 키:\n        앞으로(0.6)\n        if 첫번째:\n' +
         '            첫번째 = False\n            기다리기(0.65)\n            앞으로(5)\n' +
         '            print("OLD_CALLBACK_FINISHED", flush=True)\n';
-    const background = 'import time\ndef 자신_클릭():\n' +
+    const background = 'import time\ndef 시작했을_때():\n' +
+        '    while 위치_구하기("고양이")[0] <= -235:\n        기다리기(0.01)\n' +
         '    print("NATIVE_BLOCK_BEGIN", flush=True)\n    time.sleep(0.9)\n' +
         '    print("NATIVE_BLOCK_END", flush=True)\n';
     await host.write(cat, "", background, project);
@@ -108,8 +109,6 @@ test("held movement survives blocked Python, releases immediately and rejects an
     await host.wait(() => host.sprite(), "initial scene");
     await host.input("keydown", { key: "오른쪽" });
     await host.wait(() => host.sprite().x > -235, "held movement is installed");
-    await host.input("pointerdown", { button: "왼쪽", x: 320, y: 200 });
-    await host.input("pointerup", { button: "왼쪽", x: 320, y: 200 });
     await host.wait(() => host.text().includes("NATIVE_BLOCK_BEGIN"), "native block begins");
     const movingX = host.sprite().x;
     await pause(200);
@@ -135,6 +134,60 @@ test("held movement survives blocked Python, releases immediately and rejects an
         "A late old-generation command must not replace the new 120 units/second rate",);
     await host.input("keyup", { key: "오른쪽" });
 },);
+
+for (const [button, key] of [["왼쪽", "마우스_왼쪽"], ["오른쪽", "마우스_오른쪽"]]) {
+    test(`${key} releases during blocked Python and cannot reuse an old held movement`, async () => {
+        const project = defaultProject();
+        Object.assign(project.actors[0], { x: -250, physics: "없음" });
+        const actor = `첫번째 = True
+
+
+def 키_누름_중(키들):
+    global 첫번째
+    if "${key}" in 키들:
+        앞으로(0.6)
+        if 첫번째:
+            첫번째 = False
+            기다리기(0.65)
+            앞으로(5)
+            print("MOUSE_OLD_FINISHED", flush=True)
+`;
+        const background = `import time
+
+
+def 시작했을_때():
+    while 위치_구하기("고양이")[0] <= -235:
+        기다리기(0.01)
+    print("MOUSE_BLOCK_BEGIN", flush=True)
+    time.sleep(0.9)
+    print("MOUSE_BLOCK_END", flush=True)
+`;
+        await host.write(actor, "", background, project);
+        await host.run();
+        await host.input("keydown", { key: "a" });
+        await host.input("pointerdown", { button, x: 350, y: 250 });
+        await host.wait(() => host.text().includes("MOUSE_BLOCK_BEGIN"), "mouse rate is installed before Python stalls");
+        const movingX = host.sprite().x;
+        await pause(180);
+        assert.ok(host.sprite().x > movingX + 12, "Mouse-held motion continues without Python polling");
+        await host.input("pointerup", { button, x: 350, y: 250 });
+        const released = (await host.request("/api/state")).body.scene.sprites.find(sprite => sprite.id === "actor-1").x;
+        await pause(120);
+        assert.doesNotMatch(host.text(), /MOUSE_BLOCK_END/);
+        assert.ok(Math.abs(host.sprite().x - released) < 0.001, "Mouse release revokes the rate while another key is held");
+        await host.input("pointerdown", { button, x: 350, y: 250 });
+        await pause(100);
+        assert.ok(Math.abs(host.sprite().x - released) < 0.001, "A new mouse press cannot restore the old rate");
+        await host.wait(() => host.text().includes("MOUSE_OLD_FINISHED"), "released callback finishes");
+        await host.wait(() => host.sprite().x > released + 3, "new mouse generation moves");
+        const resumed = host.sprite().x;
+        await pause(180);
+        assert.ok(host.sprite().x - resumed > 10 && host.sprite().x - resumed < 35,
+            "Old mouse callbacks cannot replace the new 120 units/second rate",);
+        await host.input("pointerup", { button });
+        await host.input("keyup", { key: "a" });
+    },);
+}
 
 test("a slow Python exchange loop does not set the C# scene update rate", async () => {
     const probe = `

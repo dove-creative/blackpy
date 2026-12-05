@@ -968,6 +968,20 @@ class ProjectRuntime:
         for obj in self.objects:
             self.dispatch(obj, event, (key,))
 
+    def press_key(self, key):
+        if key not in self.event_keys:
+            self.event_keys.add(key)
+            if self.remote_exchange is None:
+                self.keyboard_generation += 1
+            self.key_event("키_누름", key)
+
+    def release_key(self, key):
+        if key in self.event_keys:
+            self.event_keys.remove(key)
+            if self.remote_exchange is None:
+                self.keyboard_generation += 1
+            self.key_event("키_누름_끝", key)
+
     def accept(self, events):
         for event in events:
             kind = event["kind"]
@@ -979,21 +993,13 @@ class ProjectRuntime:
             elif not self.initialized:
                 continue
             elif kind == "keydown":
-                key = event["key"]
-                if key not in self.event_keys:
-                    self.event_keys.add(key)
-                    if self.remote_exchange is None:
-                        self.keyboard_generation += 1
-                    self.key_event("키_누름", key)
+                self.press_key(event["key"])
             elif kind == "keyup":
-                key = event["key"]
-                if key in self.event_keys:
-                    self.event_keys.remove(key)
-                    if self.remote_exchange is None:
-                        self.keyboard_generation += 1
-                    self.key_event("키_누름_끝", key)
+                self.release_key(event["key"])
             elif kind == "pointerdown":
                 button = event.get("button", "왼쪽")
+                if button in ("왼쪽", "오른쪽"):
+                    self.press_key("마우스_" + button)
                 if button == "오른쪽" and self.event_right_pointer_target is None:
                     self.event_right_pointer_target = next(
                         (obj for obj in self.objects if obj.id == event.get("targetId")),
@@ -1011,6 +1017,8 @@ class ProjectRuntime:
                     self.dispatch(self.event_pointer_target, "자신_클릭")
             elif kind == "pointerup":
                 button = event.get("button", "왼쪽")
+                if button in ("왼쪽", "오른쪽"):
+                    self.release_key("마우스_" + button)
                 if button == "오른쪽":
                     self.event_right_pointer_target = None
                 elif button == "왼쪽":

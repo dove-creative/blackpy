@@ -172,7 +172,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
             {"kind": "pointerdown", "x": 0, "y": 0},
         ],)
         await tick(runtime, 0, [{"kind": "reset"}, {"kind": "reset"}])
-        self.assertEqual(runtime.actors[0].namespace["기록"], ["위", "마우스"])
+        self.assertEqual(runtime.actors[0].namespace["기록"], ["마우스_왼쪽", "위", "마우스"])
         self.assertFalse(runtime.held_keys)
         self.assertIsNone(runtime.pointer_target)
 

@@ -194,14 +194,14 @@ class SimulationBridgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_current_input_snapshot_does_not_consume_queued_transitions(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 키_누름(키):\n    기록.append("키 시작")\n'
-            'def 키_누름_끝(키):\n    기록.append("키 끝")\n'
+            '기록 = []\ndef 키_누름(키):\n    기록.append("키 시작 " + 키)\n'
+            'def 키_누름_끝(키):\n    기록.append("키 끝 " + 키)\n'
             'def 자신_클릭():\n    기록.append("포인터 시작")\n'
             'def 자신_클릭_끝():\n    기록.append("포인터 끝")\n',
         )
         runtime.remote_exchange = object()
         # A full input batch may leave these presses for the following exchange.
-        runtime.accept_remote(reply(runtime, keys={"오른쪽": 7},
+        runtime.accept_remote(reply(runtime, keys={"오른쪽": 7, "마우스_왼쪽": 8},
                                     pointerId="actor-1", pointerGeneration=8,), 0.1, True,)
         await settle()
         self.assertEqual(runtime.actors[0].namespace["기록"], [])
@@ -217,6 +217,7 @@ class SimulationBridgeTests(unittest.IsolatedAsyncioTestCase):
         ],), 0.1, True,)
         await settle()
         self.assertEqual(runtime.actors[0].namespace["기록"],
-                         ["키 시작", "포인터 시작", "키 끝", "포인터 끝"],)
+                         ["키 시작 오른쪽", "키 시작 마우스_왼쪽", "포인터 시작",
+                          "키 끝 오른쪽", "키 끝 마우스_왼쪽", "포인터 끝"],)
         self.assertEqual(runtime.held_keys, set())
         self.assertIsNone(runtime.pointer_target)

@@ -231,6 +231,66 @@ namespace BlackThunder.BlackPy.Tests
         }
 
         [Test]
+        public void MouseButtonsJoinKeyboardKeysWithoutChangingLeftClickOwnership()
+        {
+            Begin(Actor(1, -100));
+            Accept("keydown", "a");
+            var left = AcceptPointer("pointerdown", "왼쪽", -100);
+            AcceptPointer("pointerdown", "오른쪽", 350);
+            var held = _simulation.Snapshot();
+            Assert.That(held.Keys.Keys, Is.EquivalentTo(new[] { "a", "마우스_왼쪽", "마우스_오른쪽" }));
+            Assert.That(held.PointerId, Is.EqualTo("actor-1"));
+            Assert.That(held.PointerGeneration, Is.EqualTo(left.Generation));
+
+            AcceptPointer("pointerdown", "왼쪽", 350);
+            AcceptPointer("pointerdown", "오른쪽", -100);
+            Assert.That(_simulation.Snapshot().KeyboardGeneration, Is.EqualTo(held.KeyboardGeneration));
+            Assert.That(_simulation.Snapshot().PointerId, Is.EqualTo("actor-1"));
+            AcceptPointer("pointerup", "왼쪽", 350);
+            Assert.That(_simulation.Snapshot().Keys.Keys, Is.EquivalentTo(new[] { "a", "마우스_오른쪽" }));
+            Assert.That(_simulation.Snapshot().PointerId, Is.Null);
+            AcceptPointer("pointerup", "오른쪽");
+            Assert.That(_simulation.Snapshot().Keys.Keys, Is.EqualTo(new[] { "a" }));
+        }
+
+        [TestCase("왼쪽", "pointerup")]
+        [TestCase("오른쪽", "pointerup")]
+        [TestCase("왼쪽", "reset")]
+        [TestCase("오른쪽", "reset")]
+        public void MouseReleaseRevokesKeyboardRatesAndRejectsOldButtonGenerations(string button, string kind)
+        {
+            var request = Begin(Actor(1));
+            Accept("keydown", "a");
+            AcceptPointer("pointerdown", button);
+            var held = _simulation.Snapshot();
+            var key = "마우스_" + button;
+            request.Commands = new[]
+            {
+                Rate("keyboard", held.KeyboardGeneration, 1, 100, 0),
+                Rate("key:" + key, held.Keys[key], 1, 0, 50),
+            };
+            Send(request);
+            _simulation.Tick(0.1);
+            AcceptPointer(kind, button);
+            Send(request);
+            _simulation.Tick(0.1);
+            Assert.That(_simulation.Snapshot().Actors[0].X, Is.EqualTo(10).Within(1e-9));
+            Assert.That(_simulation.Snapshot().Actors[0].Y, Is.EqualTo(5).Within(1e-9));
+            Assert.That(_simulation.Snapshot().Keys.ContainsKey(key), Is.False);
+            Assert.That(_simulation.Snapshot().Keys.ContainsKey("a"), Is.EqualTo(kind == "pointerup"));
+
+            AcceptPointer("pointerdown", button);
+            Assert.That(_simulation.Snapshot().Keys[key], Is.GreaterThan(held.Keys[key]));
+            Send(request);
+            _simulation.Tick(0.1);
+            Assert.That(_simulation.Snapshot().Actors[0].X, Is.EqualTo(10).Within(1e-9));
+            Assert.That(_simulation.Snapshot().Actors[0].Y, Is.EqualTo(5).Within(1e-9));
+            _simulation.EndRun();
+            Begin(Actor(1));
+            Assert.That(_simulation.Snapshot().Keys, Is.Empty);
+        }
+
+        [Test]
         public void SceneAppearanceCannotOverwriteServerPoseOrPhysicalConfiguration()
         {
             var request = Begin(Actor(1));
@@ -585,6 +645,13 @@ namespace BlackThunder.BlackPy.Tests
         private InputEvent Accept(string kind, string key = "")
         {
             var input = new InputEvent(new InputRequest { Kind = kind, Key = key });
+            _simulation.Accept(input);
+            return input;
+        }
+
+        private InputEvent AcceptPointer(string kind, string button, double x = 0)
+        {
+            var input = new InputEvent(new InputRequest { Kind = kind, Button = button, X = x });
             _simulation.Accept(input);
             return input;
         }

@@ -90,7 +90,8 @@ test("input in an event helper suspends only its caller while movement and other
         '\ndef 질문하기():\n    return input("클릭 질문")\n' +
         '\ndef 자신_클릭():\n    대답 = 질문하기()\n    print("ANSWER", 대답)\n' +
         '\ndef 키_누름(누른_키):\n    print("KEY", 누른_키)\n',
-        'def 키_누름(누른_키):\n    앞으로(60)\n    print("CAR_MOVED")\n',);
+        'def 키_누름(누른_키):\n    if 누른_키 == "스페이스":\n' +
+        '        앞으로(60)\n        print("CAR_MOVED")\n',);
     await host.run();
     await host.wait(() => host.text().includes("READY"), "event handlers ready");
     await host.input("pointerdown", { button: "왼쪽", x: -100 });

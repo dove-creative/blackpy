@@ -24,7 +24,8 @@
             event("비활성화됐을_때"), event("삭제됐을_때"),), },
         { category: "events", title: "키 · 눌렀을 때 / 누르는 중 / 놓았을 때", rows: rows(
             event("키_누름", "누른_키"), event("키_누름_중", "누른_키들"), event("키_누름_끝", "누른_키"),
-            value("누른_키들_가져오기()"),), },
+            value("누른_키들_가져오기()"),),
+            note: "마우스 버튼도 마우스_왼쪽·마우스_오른쪽으로 받아요. 누른 순간 한 번은 키_누름을 써요.", },
         { category: "events", title: "자신 클릭 · 시작 / 누르는 중 / 끝", rows: rows(
             event("자신_클릭"), event("자신_클릭_중"), event("자신_클릭_끝"),), },
         { category: "events", title: "자신 우클릭", rows: rows(event("자신_우클릭")),
