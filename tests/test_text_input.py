@@ -146,9 +146,9 @@ class TextInputTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_initialization_finishing_during_poll_starts_before_key_event(self):
         runtime = make_runtime(
-            '기록 = []\nfor 값 in range(2):\n    pass\n'
-            'def 시작했을_때():\n    기록.append("시작")\n'
-            'def 키_누름(키):\n    기록.append("키")\n',
+            '전역.기록 = []\nfor 값 in range(2):\n    pass\n'
+            'def 시작했을_때():\n    전역.기록.append("시작")\n'
+            'def 키_누름(키):\n    전역.기록.append("키")\n',
         )
 
         class DelayedTransport(AnsweringTransport):
@@ -159,11 +159,11 @@ class TextInputTests(unittest.IsolatedAsyncioTestCase):
 
             async def publish(self, scene):
                 await super().publish(scene)
-                if runtime.shared_variables.get("기록") == ["시작", "키"]:
+                if vars(runtime.global_variables).get("기록") == ["시작", "키"]:
                     runtime.stopped = True
 
         await asyncio.wait_for(runtime.run(DelayedTransport([])), timeout=2)
-        self.assertEqual(runtime.actors[0].namespace["기록"], ["시작", "키"])
+        self.assertEqual(runtime.global_variables.기록, ["시작", "키"])
 
 
 class AnsweringTransport:

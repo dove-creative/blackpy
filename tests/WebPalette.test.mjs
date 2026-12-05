@@ -38,13 +38,15 @@ test("one common palette exposes all commands and marks actor-only cards", () =>
     }
 },);
 
-test("variables hold both input forms while sensing excludes text input", () => {
+test("variables expose local and shared data alongside both input forms", () => {
     const variables = availableCards("variables");
-    assert.deepEqual(variables.map(card => card.title), ["질문하고 값 입력받기"]);
+    assert.deepEqual(variables.map(card => card.title), ["질문하고 값 입력받기", "자신의 변수", "전역 변수"]);
     assert.deepEqual(variables[0].rows.map(row => [row.code, row.kind]), [
         ['값 = int(input("값 입력"))', "command"], ['값 = input("값 입력")', "command"],
     ],);
-    assert.ok(!variables[0].actor);
+    assert.ok(variables.every(card => !card.actor));
+    assert.deepEqual(variables[1].rows.map(row => row.code), ["자신.점수 = 0", "자신.점수", "자신.점수 += 1"]);
+    assert.deepEqual(variables[2].rows.map(row => row.code), ["전역.점수 = 0", "전역.점수", "전역.점수 += 1"]);
     const keys = availableCards("events").flatMap(card => card.rows)
         .find(row => row.code === "누른_키들_가져오기()");
     assert.equal(keys?.kind, "value");

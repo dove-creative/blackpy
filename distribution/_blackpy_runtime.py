@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+from copy import deepcopy
 from functools import partial
 import http.client
 import inspect
@@ -54,33 +55,6 @@ def script_allowed(obj):
     )))
 
 
-class SharedVariables(dict):
-    def __missing__(self, name):
-        raise NameError(f"name '{name}' is not defined")
-
-    def __delitem__(self, name):
-        if name not in self:
-            self.__missing__(name)
-        super().__delitem__(name)
-
-    def assign(self, name, value):
-        self[name] = value
-        return value
-
-
-class ScriptNamespace(dict):
-    """Keep commands and functions local, with live stage-variable lookup."""
-
-    def __init__(self, shared_variables, values):
-        super().__init__(values)
-        self.shared_variables = shared_variables
-
-    def __missing__(self, name):
-        if name in self.shared_variables:
-            return self.shared_variables[name]
-        raise KeyError(name)
-
-
 class ObjectReference:
     """Expose functions defined in one object's script without exposing its runtime."""
 
@@ -88,6 +62,10 @@ class ObjectReference:
 
     def __init__(self, obj):
         self._object = obj
+
+    def __deepcopy__(self, memo):
+        # References keep their identity even after their target is deleted.
+        return self
 
     def 활성화_상태_가져오기(self):
         return self._object.active
@@ -132,7 +110,7 @@ class ProjectRuntime:
         self.stamps = []
         self.mouse_position = (0.0, 0.0)
         self.objects = []
-        self.shared_variables = SharedVariables()
+        self.global_variables = types.SimpleNamespace()
         specifications = [self.project["background"], *self.project.get("actors", [])]
 
         for index, specification in enumerate(specifications):
@@ -218,16 +196,17 @@ class ProjectRuntime:
             prepared.append((obj, filename, source, compile_script(source, filename)))
 
         for obj, filename, source, code in prepared:
-            namespace = ScriptNamespace(self.shared_variables, {
+            namespace = {
                 "__name__": f"__blackpy_script_{obj.id}__",
                 "__file__": filename, "__package__": None,
                 "__blackpy_actor__": obj,
                 "__blackpy_call__": invoke,
                 "__blackpy_checkpoint__": self.checkpoint,
-                "__blackpy_globals__": self.shared_variables,
+                "자신": types.SimpleNamespace(),
+                "전역": self.global_variables,
                 "input": partial(self.read_input, obj),
                 **obj.commands(),
-            })
+            }
             obj.namespace = namespace
             obj.filename = filename
             context = EXECUTION.set((False, 0.0))
@@ -326,7 +305,10 @@ class ProjectRuntime:
         obj._color, obj._opacity, obj._hue = source._color, source._opacity, source._hue
         obj._physics_commands.clear()
         obj._physics_baseline = obj.physics_snapshot()
-        namespace = ScriptNamespace(self.shared_variables, dict(source.namespace))
+        namespace = dict(source.namespace)
+        # Copy actor data while preserving shared state and live object references.
+        memo = {id(self.global_variables): self.global_variables}
+        namespace["자신"] = deepcopy(source.namespace["자신"], memo)
         namespace.update(obj.commands())
         namespace.update({
             "__name__": f"__blackpy_script_{obj.id}__", "__blackpy_actor__": obj,
@@ -1164,9 +1146,10 @@ class ProjectRuntime:
         variable = definition.get("variable", "")
         key = unicodedata.normalize("NFKC", variable)
         text = "—"
-        if key and key in self.shared_variables:
+        variables = vars(self.global_variables)
+        if key and key in variables:
             try:
-                text = str(self.shared_variables[key])
+                text = str(variables[key])
             except Exception:
                 text = "표시할 수 없음"
         if len(text) > 200:

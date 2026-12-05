@@ -28,7 +28,7 @@ test("installed commands work outside a workspace while ordinary diagnostics and
     const venv = path.join(root, "venv");
     const python = path.join(venv, "Scripts/python.exe");
     const source = path.join(directory, "공.py");
-    const valid = "def 깨지기():\n    pass\ndef 시작했을_때():\n    객체_가져오기(\"공\").깨지기()\n    물리_설정(\"물리\")\n    무게_정하기(1)\n"
+    const valid = "자신.점수 = 0\n전역.점수 = 0\n자신.점수 += 1\n전역.점수 += 1\n" + "def 깨지기():\n    pass\ndef 시작했을_때():\n    객체_가져오기(\"공\").깨지기()\n    물리_설정(\"물리\")\n    무게_정하기(1)\n"
         + "    힘_작용하기(90, 6)\n    정지하기()\n    말하기(\"점수\", 3, 시간=1.5)\n    print(len(\"공\"), int(\"1\"))\n"
         + "    print(누른_키들_가져오기(), 위치_가져오기(\"마우스\"))\n"
         + '    위치_정하기((1, 2))\n    위치_정하기(1, 2)\n    위치로_가기((3, 4))\n    위치로_가기(3, 4)\n'
@@ -217,3 +217,23 @@ for (const name of ["01-movement", "02-keyboard", "03-click", "04-object-calls",
         assert.equal(result.summary.warningCount, 0, JSON.stringify(result.generalDiagnostics));
     },);
 }
+
+
+test("actor and stage variables work without global while ordinary scope errors remain", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "BlackPy variable editor "));
+    await copyProject(path.join(toolRoot, "distribution/project"), directory);
+    const filename = path.join(directory, "test.py");
+    await writeFile(filename, [
+        "자신.점수 = 0", "전역.점수 = 0", "", "def 자신_클릭():",
+        "    자신.점수 += 1", "    전역.점수 += 1", "    자신.목록 = [전역.점수]",
+        "    자신.목록.append(자신.점수)", "    print(자신.목록, 전역.점수)", "",
+    ].join("\n"));
+    const valid = analyze(directory);
+    assert.equal(valid.summary.filesAnalyzed > 0, true);
+    assert.equal(valid.summary.errorCount, 0, JSON.stringify(valid.generalDiagnostics));
+    assert.equal(valid.summary.warningCount, 0, JSON.stringify(valid.generalDiagnostics));
+    await writeFile(filename, ["점수 = 0", "def 자신_클릭():", "    점수 += 1", "    print(없는_이름)", ""].join("\n"));
+    const invalid = analyze(directory);
+    assert.ok(invalid.generalDiagnostics.some(item => item.rule === "reportUnboundVariable"));
+    assert.ok(invalid.generalDiagnostics.some(item => item.rule === "reportUndefinedVariable"));
+});

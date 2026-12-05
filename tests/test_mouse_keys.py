@@ -17,8 +17,8 @@ class MouseKeyTests(unittest.IsolatedAsyncioTestCase):
         return runtime
 
     async def test_both_buttons_join_keys_once_and_preserve_captured_self_clicks(self):
-        source = 'def 키_누름(키):\n    기록.append(("down", 이름_가져오기(), 키))\n\n\ndef 키_누름_중(키들):\n    기록.append(("held", 이름_가져오기(), 키들.copy()))\n    키들.clear()\n\n\ndef 키_누름_끝(키):\n    기록.append(("up", 이름_가져오기(), 키))\n\n\ndef 자신_클릭():\n    기록.append(("left", 이름_가져오기()))\n\n\ndef 자신_클릭_중():\n    기록.append(("left-held", 이름_가져오기()))\n\n\ndef 자신_클릭_끝():\n    기록.append(("left-up", 이름_가져오기()))\n'
-        runtime = await self.prepare(source, background_source="기록 = []\n" + source, other_source=source)
+        source = 'def 키_누름(키):\n    전역.기록.append(("down", 이름_가져오기(), 키))\n\n\ndef 키_누름_중(키들):\n    전역.기록.append(("held", 이름_가져오기(), 키들.copy()))\n    키들.clear()\n\n\ndef 키_누름_끝(키):\n    전역.기록.append(("up", 이름_가져오기(), 키))\n\n\ndef 자신_클릭():\n    전역.기록.append(("left", 이름_가져오기()))\n\n\ndef 자신_클릭_중():\n    전역.기록.append(("left-held", 이름_가져오기()))\n\n\ndef 자신_클릭_끝():\n    전역.기록.append(("left-up", 이름_가져오기()))\n'
+        runtime = await self.prepare(source, background_source="전역.기록 = []\n" + source, other_source=source)
         await tick(runtime, events=[
             {"kind": "keydown", "key": "a"},
             {"kind": "pointerdown", "button": "왼쪽", "x": 0, "y": 0},
@@ -31,7 +31,7 @@ class MouseKeyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved_keys, expected)
         runtime.pressed_keys().clear()
         self.assertEqual(runtime.background.namespace["누른_키들_가져오기"](), expected)
-        record = runtime.shared_variables["기록"]
+        record = runtime.global_variables.기록
         for name in ("배경", "고양이", "자동차"):
             self.assertEqual([entry[2] for entry in record if entry[:2] == ("down", name)],
                              ["a", "마우스_왼쪽", "마우스_오른쪽"])
@@ -50,8 +50,8 @@ class MouseKeyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_reset_releases_each_button_and_keyboard_key_once(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 키_누름_끝(키):\n    기록.append(키)\n'
-            'def 자신_클릭_끝():\n    기록.append("자신_클릭_끝")\n',
+            '전역.기록 = []\ndef 키_누름_끝(키):\n    전역.기록.append(키)\n'
+            'def 자신_클릭_끝():\n    전역.기록.append("자신_클릭_끝")\n',
         )
         await tick(runtime, events=[
             {"kind": "keydown", "key": "위"},
@@ -63,7 +63,7 @@ class MouseKeyTests(unittest.IsolatedAsyncioTestCase):
             {"kind": "pointerup", "button": "왼쪽"},
             {"kind": "pointerup", "button": "오른쪽"},
         ])
-        self.assertEqual(runtime.shared_variables["기록"],
+        self.assertEqual(runtime.global_variables.기록,
                          sorted(["위", *BUTTON_KEYS.values()]) + ["자신_클릭_끝"])
         self.assertEqual(runtime.pressed_keys(), [])
         self.assertIsNone(runtime.event_pointer_target)
@@ -72,9 +72,9 @@ class MouseKeyTests(unittest.IsolatedAsyncioTestCase):
         for button, key in BUTTON_KEYS.items():
             with self.subTest(button=button):
                 runtime = await self.prepare(
-                    '기록 = []\ndef 키_누름_중(키들):\n'
+                    '전역.기록 = []\ndef 키_누름_중(키들):\n'
                     f'    if "{key}" in 키들:\n'
-                    '        기다리기(0.2)\n        앞으로(1)\n        기록.append("끝")\n',
+                    '        기다리기(0.2)\n        앞으로(1)\n        전역.기록.append("끝")\n',
                 )
                 await tick(runtime, 0.01, [
                     {"kind": "keydown", "key": "a"},
@@ -85,14 +85,14 @@ class MouseKeyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertGreater(runtime.keyboard_generation, generation)
                 await tick(runtime, 0.3)
                 self.assertEqual(runtime.pressed_keys(), ["a"])
-                self.assertEqual(runtime.shared_variables["기록"], ["끝"])
+                self.assertEqual(runtime.global_variables.기록, ["끝"])
                 self.assertEqual(runtime.actors[0].position, (0, 0))
 
     async def test_remote_current_keys_override_lagging_pointer_transitions(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 키_누름(키):\n    기록.append(("down", 키))\n'
-            'def 키_누름_중(키들):\n    기록.append(("held", 키들))\n'
-            'def 키_누름_끝(키):\n    기록.append(("up", 키))\n',
+            '전역.기록 = []\ndef 키_누름(키):\n    전역.기록.append(("down", 키))\n'
+            'def 키_누름_중(키들):\n    전역.기록.append(("held", 키들))\n'
+            'def 키_누름_끝(키):\n    전역.기록.append(("up", 키))\n',
         )
         runtime.remote_exchange = object()
         runtime.accept_remote(reply(runtime, events=[
@@ -100,7 +100,7 @@ class MouseKeyTests(unittest.IsolatedAsyncioTestCase):
         ], keyboardGeneration=2), 1 / 60, True)
         await settle()
         self.assertEqual(runtime.pressed_keys(), [])
-        self.assertEqual(runtime.shared_variables["기록"], [("down", "마우스_오른쪽")])
+        self.assertEqual(runtime.global_variables.기록, [("down", "마우스_오른쪽")])
 
         runtime.accept_remote(reply(runtime, tick=2, events=[
             {"kind": "pointerup", "button": "오른쪽"},
@@ -109,5 +109,5 @@ class MouseKeyTests(unittest.IsolatedAsyncioTestCase):
         await settle()
         self.assertEqual(runtime.pressed_keys(), ["마우스_왼쪽"])
         self.assertEqual(runtime.keyboard_generation, 3)
-        self.assertIn(("up", "마우스_오른쪽"), runtime.shared_variables["기록"])
-        self.assertIn(("held", ["마우스_왼쪽"]), runtime.shared_variables["기록"])
+        self.assertIn(("up", "마우스_오른쪽"), runtime.global_variables.기록)
+        self.assertIn(("held", ["마우스_왼쪽"]), runtime.global_variables.기록)

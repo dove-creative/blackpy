@@ -16,7 +16,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         return runtime
 
     async def test_held_keys_arrive_once_per_tick_as_independent_lists(self):
-        record = '기록 = []\ndef 키_누름_중(키들):\n    기록.append(키들.copy())\n'
+        record = '전역.기록 = []\ndef 키_누름_중(키들):\n    전역.기록.append(키들.copy())\n'
         runtime = await self.prepare(record, background_source=(
             record.replace("기록", "배경_기록") + '    키들.clear()\n'
         ))
@@ -26,7 +26,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         await tick(runtime, events=[{"kind": "reset"}])
 
         for name in ("기록", "배경_기록"):
-            self.assertEqual(runtime.shared_variables[name], [["a", "d"], ["a", "d"], ["d"]])
+            self.assertEqual(vars(runtime.global_variables)[name], [["a", "d"], ["a", "d"], ["d"]])
 
     async def test_pressed_key_queries_return_independent_current_snapshots(self):
         runtime = await self.prepare()
@@ -44,7 +44,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(read_keys(), [])
         self.assertEqual(previous, ["a", "스페이스"])
 
-    async def test_file_states_are_isolated_and_globals_are_shared(self):
+    async def test_file_states_and_plain_globals_are_isolated(self):
         runtime = await self.prepare(
             '점수 = 1\ndef 시작했을_때():\n    위치_정하기((20, 30))\n    크기_정하기(크기_가져오기() + (1))\n    속도_정하기(속도_가져오기() * (2))\n',
             other_source='점수 = 9\ndef 시작했을_때():\n    위치_정하기((300, 40))\n',
@@ -56,7 +56,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cat.scale, 2)
         self.assertEqual(cat.speed, 2)
         self.assertEqual(car.position, (300, 40))
-        self.assertEqual(cat.namespace["점수"], 9)
+        self.assertEqual(cat.namespace["점수"], 1)
         self.assertEqual(car.namespace["점수"], 9)
         self.assertIsNot(type(cat), type(car))
 
@@ -111,7 +111,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_same_key_busy_is_ignored_other_key_runs(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 키_누름(키):\n    기록.append(키)\n    기다리기(1)\n',
+            '전역.기록 = []\ndef 키_누름(키):\n    전역.기록.append(키)\n    기다리기(1)\n',
         )
         await tick(runtime, 0, [{"kind": "keydown", "key": "오른쪽"}])
         await tick(runtime, 0, [
@@ -119,12 +119,12 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
             {"kind": "keydown", "key": "오른쪽"},
             {"kind": "keydown", "key": "위"},
         ],)
-        self.assertEqual(runtime.actors[0].namespace["기록"], ["오른쪽", "위"])
+        self.assertEqual(runtime.global_variables.기록, ["오른쪽", "위"])
 
     async def test_continuous_spawns_each_frame_and_release_does_not_cancel(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 키_누름_중(키):\n'
-            '    기록.append("시작")\n    기다리기(1)\n    기록.append("끝")\n',
+            '전역.기록 = []\ndef 키_누름_중(키):\n'
+            '    전역.기록.append("시작")\n    기다리기(1)\n    전역.기록.append("끝")\n',
         )
         await tick(runtime, 0.1, [{"kind": "keydown", "key": "오른쪽"}])
         await tick(runtime, 0.1)
@@ -132,7 +132,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(runtime.tasks), 3)
         await tick(runtime, 0, [{"kind": "keyup", "key": "오른쪽"}])
         await tick(runtime, 1)
-        self.assertEqual(runtime.actors[0].namespace["기록"], ["시작"] * 3 + ["끝"] * 3)
+        self.assertEqual(runtime.global_variables.기록, ["시작"] * 3 + ["끝"] * 3)
 
     async def test_delayed_continuous_movement_does_not_resume_a_released_input(self):
         runtime = await self.prepare(
@@ -145,9 +145,9 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(runtime.actors[0].position[0], 0)
 
     async def test_click_captures_topmost_actor_until_release(self):
-        source = ('기록 = []\ndef 자신_클릭():\n    기록.append("시작")\n'
-                  'def 자신_클릭_중():\n    기록.append("중")\n'
-                  'def 자신_클릭_끝():\n    기록.append("끝")\n')
+        source = ('전역.기록 = []\ndef 자신_클릭():\n    전역.기록.append("시작")\n'
+                  'def 자신_클릭_중():\n    전역.기록.append("중")\n'
+                  'def 자신_클릭_끝():\n    전역.기록.append("끝")\n')
         runtime = await self.prepare(
             source, source.replace("기록", "배경_기록"), source.replace("기록", "자동차_기록"),
         )
@@ -156,31 +156,31 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         runtime.actors[1].position = (250, 0)
         await tick(runtime, 0.1, [{"kind": "pointermove", "x": -300, "y": 200}])
         await tick(runtime, 0.1, [{"kind": "pointerup"}])
-        self.assertEqual(runtime.shared_variables["자동차_기록"], ["시작", "중", "중", "끝"])
-        self.assertEqual(runtime.shared_variables["배경_기록"], [])
-        self.assertEqual(runtime.actors[0].namespace["기록"], [])
+        self.assertEqual(runtime.global_variables.자동차_기록, ["시작", "중", "중", "끝"])
+        self.assertEqual(runtime.global_variables.배경_기록, [])
+        self.assertEqual(runtime.global_variables.기록, [])
         await tick(runtime, 0.1, [{"kind": "pointerdown", "x": -300, "y": 200}])
-        self.assertEqual(runtime.shared_variables["배경_기록"], ["시작", "중"])
+        self.assertEqual(runtime.global_variables.배경_기록, ["시작", "중"])
 
     async def test_reset_emits_releases_once(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 키_누름_끝(키):\n    기록.append(키)\n'
-            'def 자신_클릭_끝():\n    기록.append("마우스")\n',
+            '전역.기록 = []\ndef 키_누름_끝(키):\n    전역.기록.append(키)\n'
+            'def 자신_클릭_끝():\n    전역.기록.append("마우스")\n',
         )
         await tick(runtime, 0, [
             {"kind": "keydown", "key": "위"},
             {"kind": "pointerdown", "x": 0, "y": 0},
         ],)
         await tick(runtime, 0, [{"kind": "reset"}, {"kind": "reset"}])
-        self.assertEqual(runtime.actors[0].namespace["기록"], ["마우스_왼쪽", "위", "마우스"])
+        self.assertEqual(runtime.global_variables.기록, ["마우스_왼쪽", "위", "마우스"])
         self.assertFalse(runtime.held_keys)
         self.assertIsNone(runtime.pointer_target)
 
     async def test_contact_enter_exit_are_names_and_hold_is_a_list(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 닿았을_때(목록):\n    기록.append(("시작", 목록))\n'
-            'def 닿는_중(목록):\n    기록.append(("중", 목록))\n'
-            'def 닿는_중_종료(목록):\n    기록.append(("끝", 목록))\n',
+            '전역.기록 = []\ndef 닿았을_때(목록):\n    전역.기록.append(("시작", 목록))\n'
+            'def 닿는_중(목록):\n    전역.기록.append(("중", 목록))\n'
+            'def 닿는_중_종료(목록):\n    전역.기록.append(("끝", 목록))\n',
             other_source="",
         )
         await tick(runtime)
@@ -189,7 +189,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         await tick(runtime)
         runtime.actors[1].visible = False
         await tick(runtime)
-        self.assertEqual(runtime.actors[0].namespace["기록"], [
+        self.assertEqual(runtime.global_variables.기록, [
             ("시작", "자동차"), ("중", ["자동차"]),
             ("중", ["자동차"]), ("끝", "자동차"),
         ],)
@@ -240,13 +240,13 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_former_state_names_are_normal_parameters_and_variables(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 위치(크기):\n    return 크기 + 1\n'
-            'def 시작했을_때():\n    이름 = "일반 변수"\n    기록.append((위치(2), 이름))\n',
+            '전역.기록 = []\ndef 위치(크기):\n    return 크기 + 1\n'
+            'def 시작했을_때():\n    이름 = "일반 변수"\n    전역.기록.append((위치(2), 이름))\n',
         )
         runtime.start()
         await settle()
         self.assertIsNone(runtime.error)
-        self.assertEqual(runtime.shared_variables["기록"], [(3, "일반 변수")])
+        self.assertEqual(runtime.global_variables.기록, [(3, "일반 변수")])
         self.assertEqual(runtime.actors[0].name, "고양이")
 
     async def test_annotated_assignment_unpacking_and_global_do_not_set_actor_state(self):
@@ -259,18 +259,18 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(runtime.error)
         actor = runtime.actors[0]
         self.assertEqual((actor.position, actor.scale, actor.speed, actor.heading), ((0, 0), 1, 1, 0))
-        self.assertEqual(runtime.shared_variables["방향"], 90)
+        self.assertEqual(runtime.actors[0].namespace["방향"], 90)
 
     async def test_former_reserved_bindings_follow_python_scope_rules(self):
         runtime = await self.prepare(
-            '값 = lambda 위치: 위치 + 1\n기록 = []\n'
-            'def 시작했을_때():\n    if (속도 := 2):\n        기록.append(값(속도))\n'
-            '    try:\n        1 / 0\n    except Exception as 크기:\n        기록.append(type(크기).__name__)\n',
+            '값 = lambda 위치: 위치 + 1\n전역.기록 = []\n'
+            'def 시작했을_때():\n    if (속도 := 2):\n        전역.기록.append(값(속도))\n'
+            '    try:\n        1 / 0\n    except Exception as 크기:\n        전역.기록.append(type(크기).__name__)\n',
         )
         runtime.start()
         await settle()
         self.assertIsNone(runtime.error)
-        self.assertEqual(runtime.shared_variables["기록"], [3, "ZeroDivisionError"])
+        self.assertEqual(runtime.global_variables.기록, [3, "ZeroDivisionError"])
 
     async def test_background_ignores_contact_handlers(self):
         for name in ("닿았을_때", "닿는_중", "닿는_중_종료"):
@@ -322,14 +322,14 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_new_key_event_names_receive_press_hold_and_release(self):
         runtime = await self.prepare(
-            '기록 = []\n'
-            'def 키_누름(키):\n    기록.append("누름 " + 키)\n'
-            'def 키_누름_중(키):\n    기록.append("중 " + ",".join(키))\n'
-            'def 키_누름_끝(키):\n    기록.append("끝 " + 키)\n',
+            '전역.기록 = []\n'
+            'def 키_누름(키):\n    전역.기록.append("누름 " + 키)\n'
+            'def 키_누름_중(키):\n    전역.기록.append("중 " + ",".join(키))\n'
+            'def 키_누름_끝(키):\n    전역.기록.append("끝 " + 키)\n',
         )
         await tick(runtime, events=[{"kind": "keydown", "key": "위"}])
         await tick(runtime, events=[{"kind": "keyup", "key": "위"}])
-        self.assertEqual(runtime.actors[0].namespace["기록"], ["누름 위", "중 위", "끝 위"])
+        self.assertEqual(runtime.global_variables.기록, ["누름 위", "중 위", "끝 위"])
         self.assertIsNone(runtime.error)
 
     async def test_timed_initialization_commands_fail_instead_of_hanging(self):
@@ -343,28 +343,28 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
     async def test_top_level_commands_and_control_flow_are_skipped(self):
         runtime = await self.prepare(
             'import math\n'
-            '기록 = ["변수"]\n'
-            '기록 += ["더하기"]\n'
+            '전역.기록 = ["변수"]\n'
+            '전역.기록 += ["더하기"]\n'
             '초기_설정 = 위치_정하기((30, 40))\n'
             '말하기("함수 밖", 시간=None)\n'
             '앞으로(100)\n'
             '기다리기(1)\n'
             'print("함수 밖")\n'
-            '기록.append("호출")\n'
-            'if True:\n    기록.append("if")\n'
-            'for 값 in range(2):\n    기록.append("for")\n'
+            '전역.기록.append("호출")\n'
+            'if True:\n    전역.기록.append("if")\n'
+            'for 값 in range(2):\n    전역.기록.append("for")\n'
             'while True:\n    pass\n'
-            'def 시작했을_때():\n    기록.append(math.floor(1.5))\n',
+            'def 시작했을_때():\n    전역.기록.append(math.floor(1.5))\n',
             background_source='말하기("배경 밖", 시간=None)\n',
         )
         actor = runtime.actors[0]
-        self.assertEqual(actor.namespace["기록"], ["변수", "더하기"])
+        self.assertEqual(runtime.global_variables.기록, ["변수", "더하기"])
         self.assertEqual(actor.position, (30, 40))
         self.assertEqual((actor.speech, runtime.message), ("", ""))
         self.assertFalse(runtime.timers)
         runtime.start()
         await settle()
-        self.assertEqual(actor.namespace["기록"], ["변수", "더하기", 1])
+        self.assertEqual(runtime.global_variables.기록, ["변수", "더하기", 1])
         self.assertIsNone(runtime.error)
 
     async def test_top_level_class_and_async_def_are_still_rejected(self):

@@ -24,9 +24,9 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_fresh_ticks_skip_busy_updates_without_blocking_keys(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 업데이트될_때():\n    기록.append("업데이트")\n'
-            '    기다리기(10)\n    기록.append("완료")\n'
-            'def 키_누름(키):\n    기록.append(키)\n',
+            '전역.기록 = []\ndef 업데이트될_때():\n    전역.기록.append("업데이트")\n'
+            '    기다리기(10)\n    전역.기록.append("완료")\n'
+            'def 키_누름(키):\n    전역.기록.append(키)\n',
         )
         runtime.remote_exchange = object()
         for sequence in (10, 10, 20, 30):
@@ -34,20 +34,20 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
             await settle()
         runtime.accept([{"kind": "keydown", "key": "a"}])
         await settle()
-        self.assertEqual(runtime.shared_variables["기록"], ["업데이트", "a"])
+        self.assertEqual(runtime.global_variables.기록, ["업데이트", "a"])
         self.assertEqual(len(runtime.timers), 1)
         runtime.timers[0][1].set_result(None)
         await settle()
         runtime.accept_remote(reply(runtime, tick=30), 0.1, True)
         await settle()
-        self.assertEqual(runtime.shared_variables["기록"], ["업데이트", "a", "완료"])
+        self.assertEqual(runtime.global_variables.기록, ["업데이트", "a", "완료"])
         runtime.accept_remote(reply(runtime, tick=80), 0.1, True)
         await settle()
-        self.assertEqual(runtime.shared_variables["기록"].count("업데이트"), 2)
+        self.assertEqual(runtime.global_variables.기록.count("업데이트"), 2)
 
     async def test_update_rates_survive_wait_and_release_when_next_condition_is_false(self):
         runtime = await self.prepare(
-            '움직임 = True\ndef 업데이트될_때():\n    if 움직임:\n'
+            '전역.움직임 = True\ndef 업데이트될_때():\n    if 전역.움직임:\n'
             '        앞으로(1)\n        기다리기(10)\n',
         )
         runtime.remote_exchange = object()
@@ -65,7 +65,7 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
         runtime.timers[0][1].set_result(None)
         await settle()
         self.assertEqual(actor._physics_commands, [])
-        runtime.shared_variables["움직임"] = False
+        runtime.global_variables.움직임 = False
         runtime.accept_remote(reply(runtime, tick=3), 0.1, True)
         await settle()
         self.assertEqual(len(actor._physics_commands), 1)
@@ -84,7 +84,7 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_update_keeps_previous_rate_while_waiting_before_next_movement(self):
         runtime = await self.prepare(
-            '조회 = False\ndef 업데이트될_때():\n    if 조회:\n'
+            '전역.조회 = False\ndef 업데이트될_때():\n    if 전역.조회:\n'
             '        닿은_색들_가져오기()\n    앞으로(1)\n',
         )
         runtime.remote_exchange = object()
@@ -93,7 +93,7 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
         runtime.accept_remote(reply(runtime), 0.1, True)
         await settle()
         self.assertEqual(actor._physics_commands[-1]["forward"], 200)
-        runtime.shared_variables["조회"] = True
+        runtime.global_variables.조회 = True
         actor._physics_commands.clear()
         runtime.accept_remote(reply(runtime, tick=2), 0.1, True)
         await settle()
@@ -109,32 +109,32 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_updates_include_hidden_actors_and_background_and_stop_on_lifecycle(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 업데이트될_때():\n    기록.append(이름_가져오기())\n',
-            '배경_횟수 = []\ndef 업데이트될_때():\n    배경_횟수.append(1)\n',
+            '전역.기록 = []\ndef 업데이트될_때():\n    전역.기록.append(이름_가져오기())\n',
+            '전역.배경_횟수 = []\ndef 업데이트될_때():\n    전역.배경_횟수.append(1)\n',
         )
         actor = runtime.actors[0]
         actor.visible = False
         await tick(runtime)
-        self.assertEqual(runtime.shared_variables["기록"], ["고양이"])
+        self.assertEqual(runtime.global_variables.기록, ["고양이"])
         runtime.clone(actor)
         clone = runtime.actors[-1]
         await tick(runtime)
-        self.assertEqual(runtime.shared_variables["기록"][-1], clone.name)
+        self.assertEqual(runtime.global_variables.기록[-1], clone.name)
         await actor.set_active(False)
         await tick(runtime)
-        self.assertEqual(runtime.shared_variables["기록"].count("고양이"), 2)
+        self.assertEqual(runtime.global_variables.기록.count("고양이"), 2)
         previous_generation = runtime.update_generations[actor.id]
         await actor.set_active(True)
         await tick(runtime)
         self.assertGreater(runtime.update_generations[actor.id], previous_generation)
         runtime.request_stop()
         await tick(runtime)
-        self.assertEqual(runtime.shared_variables["기록"].count("고양이"), 3)
+        self.assertEqual(runtime.global_variables.기록.count("고양이"), 3)
         await clone.delete()
-        previous = len(runtime.shared_variables["기록"])
+        previous = len(runtime.global_variables.기록)
         await tick(runtime)
-        self.assertEqual(len(runtime.shared_variables["기록"]), previous)
-        self.assertTrue(runtime.shared_variables["배경_횟수"])
+        self.assertEqual(len(runtime.global_variables.기록), previous)
+        self.assertTrue(runtime.global_variables.배경_횟수)
 
     async def test_input_is_rejected_in_update(self):
         runtime = await self.prepare('def 업데이트될_때():\n    input("이름")\n')
@@ -144,10 +144,10 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_queries_share_exchange_with_pending_motion_and_hide_await(self):
         runtime = make_runtime(
-            '기록 = []\ndef 시작했을_때():\n    위치_정하기(12, 34)\n'
+            '전역.기록 = []\ndef 시작했을_때():\n    위치_정하기(12, 34)\n'
             '    대상들 = 닿은_객체들_가져오기()\n'
             '    if "#00FF00" in 닿은_색들_가져오기():\n'
-            '        기록.append((위치_가져오기(), 대상들))\n',
+            '        전역.기록.append((위치_가져오기(), 대상들))\n',
         )
         self.addAsyncCleanup(runtime.close)
         await runtime.initialize()
@@ -171,7 +171,7 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
         await settle()
         await runtime.synchronize_remote(True)
         await settle()
-        self.assertEqual(runtime.shared_variables["기록"], [((12, 34), ["별", "왼쪽_벽"])])
+        self.assertEqual(runtime.global_variables.기록, [((12, 34), ["별", "왼쪽_벽"])])
         self.assertTrue(any(command["kind"] == "teleport" for command in packets[0][0]))
         self.assertEqual(packets[0][1][0], {"id": "q1", "actorId": "actor-1", "kind": "objects"})
         self.assertFalse(runtime.pending_queries)

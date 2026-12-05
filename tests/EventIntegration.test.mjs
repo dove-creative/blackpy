@@ -13,8 +13,8 @@ test("display binding persists, follows two actors, and is locked during a run",
     const project = defaultProject();
     project.displays = [{ name: "점수판", variable: "", x: 0, y: 200 }];
     project.teacherNote = "preserve";
-    const coin = 'def 자신_클릭():\n    global 동전_수\n    동전_수 += 1\n';
-    await host.write(coin, coin, '동전_수 = 0\n', project);
+    const coin = 'def 자신_클릭():\n    전역.동전_수 += 1\n';
+    await host.write(coin, coin, '전역.동전_수 = 0\n', project);
     const bind = variable => host.request("/api/display", { name: "점수판", variable });
     assert.equal((await host.request("/api/display", { name: "점수판", variable: "동전_수" }, "bad")).status, 401);
     assert.equal((await bind("동전_수 + 1")).status, 400);
@@ -50,10 +50,10 @@ test("display binding persists, follows two actors, and is locked during a run",
 
 test("stage globals connect two actors and reset on restart", async () => {
     await host.write(
-        'def 자신_클릭():\n    global 점수\n    점수 += 1\n    말하기(점수, 시간=None)\n',
-        'def 시작했을_때():\n    말하기(점수, 시간=None)\n' +
-        'def 자신_클릭():\n    말하기(점수, 시간=None)\n',
-        '점수 = 0\n',
+        'def 자신_클릭():\n    전역.점수 += 1\n    말하기(전역.점수, 시간=None)\n',
+        'def 시작했을_때():\n    말하기(전역.점수, 시간=None)\n' +
+        'def 자신_클릭():\n    말하기(전역.점수, 시간=None)\n',
+        '전역.점수 = 0\n',
     );
     await host.run();
     await host.wait(() => host.sprite("자동차")?.speech === "0", "initial shared score");

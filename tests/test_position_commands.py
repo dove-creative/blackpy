@@ -71,17 +71,17 @@ class PositionCommandsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_student_commands_accept_both_forms_and_resume_after_diagonal_motion(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 시작했을_때():\n    위치_정하기([10, 20])\n'
-            '    위치로_가기(70, 100)\n    기록.append(위치_가져오기())\n',
+            '전역.기록 = []\ndef 시작했을_때():\n    위치_정하기([10, 20])\n'
+            '    위치로_가기(70, 100)\n    전역.기록.append(위치_가져오기())\n',
         )
         runtime.start()
         await settle()
         self.assertEqual(runtime.actors[0].position, (10, 20))
         await tick(runtime, 0.25)
         self.assertEqual(runtime.actors[0].position, (40, 60))
-        self.assertEqual(runtime.shared_variables["기록"], [])
+        self.assertEqual(runtime.global_variables.기록, [])
         await tick(runtime, 0.25)
-        self.assertEqual(runtime.shared_variables["기록"], [(70, 100)])
+        self.assertEqual(runtime.global_variables.기록, [(70, 100)])
 
     async def test_move_captures_start_speed_and_keeps_the_facing_pose(self):
         runtime = await self.prepare()
@@ -152,28 +152,28 @@ class PositionCommandsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_update_waits_for_destination_and_other_events_can_continue(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 업데이트될_때():\n    기록.append("출발")\n'
-            '    위치로_가기((100, 0))\n    기록.append("도착")\n'
-            'def 키_누름(키):\n    기록.append(키)\n',
+            '전역.기록 = []\ndef 업데이트될_때():\n    전역.기록.append("출발")\n'
+            '    위치로_가기((100, 0))\n    전역.기록.append("도착")\n'
+            'def 키_누름(키):\n    전역.기록.append(키)\n',
         )
         runtime.start()
         await settle()
         await tick(runtime, 0.01)
         for _ in range(4):
             await tick(runtime, 0.1)
-        self.assertEqual(runtime.shared_variables["기록"], ["출발"])
+        self.assertEqual(runtime.global_variables.기록, ["출발"])
         await tick(runtime, 0, [{"kind": "keydown", "key": "a"}])
-        self.assertEqual(runtime.shared_variables["기록"], ["출발", "a"])
+        self.assertEqual(runtime.global_variables.기록, ["출발", "a"])
         self.assertEqual(len(runtime.motions), 1)
         await tick(runtime, 0.1)
         self.assertEqual(runtime.actors[0].position, (100, 0))
-        self.assertIn("도착", runtime.shared_variables["기록"])
+        self.assertIn("도착", runtime.global_variables.기록)
 
     async def test_stop_cancels_the_waiting_call_and_its_remaining_motion(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 시작했을_때():\n    위치로_가기((300, 0))\n'
-            '    기록.append("도착")\ndef 키_누름(키):\n    멈추기()\n'
-            'def 멈췄을_때():\n    기록.append("멈춤")\n',
+            '전역.기록 = []\ndef 시작했을_때():\n    위치로_가기((300, 0))\n'
+            '    전역.기록.append("도착")\ndef 키_누름(키):\n    멈추기()\n'
+            'def 멈췄을_때():\n    전역.기록.append("멈춤")\n',
         )
         runtime.start()
         await settle()
@@ -182,13 +182,13 @@ class PositionCommandsTests(unittest.IsolatedAsyncioTestCase):
         stopped_position = runtime.actors[0].position
         await tick(runtime, 2)
         self.assertEqual(runtime.actors[0].position, stopped_position)
-        self.assertEqual(runtime.shared_variables["기록"], ["멈춤"])
+        self.assertEqual(runtime.global_variables.기록, ["멈춤"])
         self.assertEqual(runtime.motions, [])
 
     async def test_deactivation_cancels_motion_and_reactivation_does_not_resume_it(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 시작했을_때():\n    위치로_가기(300, 0)\n'
-            '    기록.append("도착")\n',
+            '전역.기록 = []\ndef 시작했을_때():\n    위치로_가기(300, 0)\n'
+            '    전역.기록.append("도착")\n',
         )
         runtime.start()
         await settle()
@@ -200,7 +200,7 @@ class PositionCommandsTests(unittest.IsolatedAsyncioTestCase):
         await actor.set_active(True)
         await tick(runtime, 2)
         self.assertEqual(actor.position, paused_position)
-        self.assertEqual(runtime.shared_variables["기록"], [])
+        self.assertEqual(runtime.global_variables.기록, [])
         self.assertEqual(runtime.motions, [])
 
     async def test_background_and_stopped_actor_ignore_commands_before_argument_validation(self):
@@ -217,8 +217,8 @@ class PositionCommandsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_remote_move_is_submitted_once_and_uses_resolved_completion_position(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 시작했을_때():\n    위치_정하기((10, 20))\n'
-            '    위치로_가기((70, 100))\n    기록.append(위치_가져오기())\n',
+            '전역.기록 = []\ndef 시작했을_때():\n    위치_정하기((10, 20))\n'
+            '    위치로_가기((70, 100))\n    전역.기록.append(위치_가져오기())\n',
         )
         requests = []
 
@@ -234,10 +234,10 @@ class PositionCommandsTests(unittest.IsolatedAsyncioTestCase):
         runtime.start()
         await settle()
         await runtime.synchronize_remote(True)
-        self.assertEqual(runtime.shared_variables["기록"], [])
+        self.assertEqual(runtime.global_variables.기록, [])
         await runtime.synchronize_remote(True)
         await settle()
-        self.assertEqual(runtime.shared_variables["기록"], [(30, 40)])
+        self.assertEqual(runtime.global_variables.기록, [(30, 40)])
         motions = [command for commands in requests for command in commands
                    if command["kind"] == "motion"]
         self.assertEqual(len(motions), 1)

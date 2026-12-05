@@ -1,13 +1,28 @@
 """BlackPy 전용 명령 안내입니다. 이 파일은 실행되지 않습니다.
 
 배경에서 캐릭터 전용 함수는 무시하고 다음 코드를 실행합니다.
-상태 조회는 _가져오기 함수만 사용하며 속성 읽기·대입은 지원하지 않습니다.
+BlackPy 상태 조회는 _가져오기 함수만 사용합니다.
+사용자 변수는 자신.이름(객체별), 전역.이름(무대 공용)으로 읽고 바꿉니다.
 자기 캐릭터 전용 조회는 배경에서 오류이며 활성화_상태_가져오기는 True입니다.
 """
 
 from typing import overload as _overload
 from typing import Literal as _Literal
 from typing import Any as _Any, Callable as _Callable
+
+
+class _변수:
+    """사용자가 정한 이름에 값을 붙여요. 읽거나 더하기 전에 먼저 값을 정해요."""
+
+    def __getattr__(self, 이름: str, /) -> _Any: ...
+    def __setattr__(self, 이름: str, 값: _Any, /) -> None: ...
+    def __delattr__(self, 이름: str, /) -> None: ...
+
+
+자신: _변수
+"""현재 객체의 변수예요. 다른 객체의 같은 이름과 구분해요."""
+전역: _변수
+"""배경과 모든 객체가 함께 사용하는 변수예요."""
 
 
 class _객체:

@@ -19,17 +19,17 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
             'def 계산(값, *, 배율=2):\n'
             '    위치_정하기((값, 30))\n    기다리기(0.2)\n'
             '    가시성_설정(False)\n    return 값 * 배율\n',
-            '결과 = []\ndef 시작했을_때():\n'
-            '    결과.append("시작")\n'
-            '    결과.append(객체_가져오기("고양이").계산(7, 배율=3))\n'
-            '    결과.append("끝")\n',
+            '전역.결과 = []\ndef 시작했을_때():\n'
+            '    전역.결과.append("시작")\n'
+            '    전역.결과.append(객체_가져오기("고양이").계산(7, 배율=3))\n'
+            '    전역.결과.append("끝")\n',
         )
         runtime.start()
         await settle()
-        self.assertEqual(runtime.shared_variables["결과"], ["시작"])
+        self.assertEqual(runtime.global_variables.결과, ["시작"])
         self.assertEqual(runtime.actors[0].position, (7, 30))
         await tick(runtime, 0.2)
-        self.assertEqual(runtime.shared_variables["결과"], ["시작", 21, "끝"])
+        self.assertEqual(runtime.global_variables.결과, ["시작", 21, "끝"])
         self.assertFalse(runtime.actors[0].visible)
         self.assertIsNone(runtime.error)
 
@@ -47,17 +47,17 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
         runtime = await self.prepare(
             'def 값():\n    return 42\n',
             '대상 = 객체_가져오기("고양이")\n'
-            'def 시작했을_때():\n    global 결과\n    결과 = 대상.값()\n',
+            'def 시작했을_때():\n    전역.결과 = 대상.값()\n',
         )
         runtime.start()
         await settle()
-        self.assertEqual(runtime.shared_variables["결과"], 42)
+        self.assertEqual(runtime.global_variables.결과, 42)
 
     async def test_nested_calls_use_each_file_and_can_call_background(self):
         runtime = await self.prepare(
             'def 값():\n    return 이름_가져오기()\n'
-            'def 시작했을_때():\n    global 결과\n'
-            '    결과 = 객체_가져오기("자동차").값()\n',
+            'def 시작했을_때():\n'
+            '    전역.결과 = 객체_가져오기("자동차").값()\n',
             'def 값():\n    return 이름_가져오기()\n',
             'def 값():\n    return (이름_가져오기(), 객체_가져오기("배경").값(), '
             '객체_가져오기("고양이").값())\n',
@@ -65,7 +65,7 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
         runtime.start()
         for _ in range(3):
             await settle()
-        self.assertEqual(runtime.shared_variables["결과"], ("자동차", "배경", "고양이"))
+        self.assertEqual(runtime.global_variables.결과, ("자동차", "배경", "고양이"))
 
     async def test_held_caller_uses_ordinary_target_motion_and_restores_context(self):
         runtime = await self.prepare(
@@ -84,9 +84,9 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_target_wait_does_not_block_other_events_or_drop_calls(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 받기(값):\n'
-            '    기록.append(값)\n    기다리기(0.2)\n'
-            'def 키_누름(키):\n    기록.append("키")\n',
+            '전역.기록 = []\ndef 받기(값):\n'
+            '    전역.기록.append(값)\n    기다리기(0.2)\n'
+            'def 키_누름(키):\n    전역.기록.append("키")\n',
             'def 시작했을_때():\n'
             '    객체_가져오기("고양이").받기(1)\n'
             '    객체_가져오기("고양이").받기(1)\n',
@@ -94,9 +94,9 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
         runtime.start()
         await settle()
         await tick(runtime, 0.05, [{"kind": "keydown", "key": "a"}])
-        self.assertEqual(runtime.shared_variables["기록"], [1, "키"])
+        self.assertEqual(runtime.global_variables.기록, [1, "키"])
         await tick(runtime, 0.15)
-        self.assertEqual(runtime.shared_variables["기록"], [1, "키", 1])
+        self.assertEqual(runtime.global_variables.기록, [1, "키", 1])
 
     async def test_missing_names_and_non_script_members_report_target(self):
         runtime = await self.prepare('from math import sqrt\n값 = 3\n')
