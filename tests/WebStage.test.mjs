@@ -234,6 +234,11 @@ test("run waits for the asset preparation and sends its identity", async () => {
     await setImmediate();
     assert.ok(!app.requests.some(request => request.url === "/api/run"));
     assert.equal(app.element("start-button").disabled, true);
+    assert.equal(app.element("notice").dataset.state, "loading");
+    assert.match(app.element("notice-message").textContent, /그림을 불러오는 중/);
+    assert.equal(app.element("notice-spinner").hidden, false);
+    app.state(null, "ready");
+    assert.equal(app.element("notice").dataset.state, "loading");
     finishPreparation({ preparationId: "frozen", project, images: new Map(), dispose() {} });
     await setImmediate();
     assert.deepEqual(app.requests.find(request => request.url === "/api/run").body, { preparationId: "frozen" });
@@ -241,6 +246,8 @@ test("run waits for the asset preparation and sends its identity", async () => {
     app.state("new", "running", null, undefined, "frozen");
     await setImmediate();
     assert.equal(app.requests.filter(request => request.url === "/api/project").length, before);
+    assert.equal(app.element("notice").dataset.state, "idle");
+    assert.equal(app.element("notice-spinner").hidden, true);
 });
 
 test("asset preparation failure prevents run and leaves an actionable error", async () => {
@@ -250,7 +257,9 @@ test("asset preparation failure prevents run and leaves an actionable error", as
     app.element("start-button").emit("click");
     await setImmediate();
     assert.ok(!app.requests.some(request => request.url === "/api/run"));
-    assert.match(app.element("notice").textContent, /그림을 읽지 못했어요/);
+    assert.match(app.element("notice-message").textContent, /그림을 읽지 못했어요/);
+    assert.equal(app.element("notice").dataset.state, "error");
+    assert.equal(app.element("notice-spinner").hidden, true);
     assert.equal(app.element("start-button").disabled, false);
 });
 
@@ -282,18 +291,18 @@ test("common palette needs no object selection and does not send runtime input",
     assert.match(html, /<link rel="icon" href="favicon\.svg" type="image\/svg\+xml">/);
     assert.equal(app.element("category-description").textContent, "");
     app.element("categories").children[1].emit("click");
-    const forward = app.element("command-cards").children.find(card => card.children[0]?.textContent === "앞으로");
+    const forward = app.element("command-cards").children.find(card => card.children[0]?.textContent === "이동");
     assert.equal(forward.children[0].children[0].textContent, "캐릭터 전용");
     forward.children[1].emit("click");
     await setImmediate();
-    assert.deepEqual(app.copied, ["앞으로(100)"]);
+    assert.deepEqual(app.copied, ["앞으로(10)"]);
     app.element("categories").children[6].emit("click");
     assert.match(app.element("category-description").textContent, /입력받은 값/);
     const input = app.element("command-cards").children.find(card => card.children[0]?.textContent === "질문하고 값 입력받기");
     input.children[1].emit("click");
     input.children[2].emit("click");
     await setImmediate();
-    assert.deepEqual(app.copied, ["앞으로(100)", '값 = int(input("값 입력"))', '값 = input("값 입력")']);
+    assert.deepEqual(app.copied, ["앞으로(10)", '값 = int(input("값 입력"))', '값 = input("값 입력")']);
     assert.equal(app.inputs().length, 0);
 },);
 
@@ -314,18 +323,18 @@ test("all actor positions and live lookup names update without object selection"
     ],);
     app.element("categories").children[5].emit("click");
     const positionCard = app.element("command-cards").children
-        .find(card => card.children[0]?.textContent === "위치 구하기");
+        .find(card => card.children[0]?.textContent === "위치 가져오기");
     positionCard.children[1].emit("click");
     await setImmediate();
-    assert.deepEqual(app.copied, ['위치_구하기("고양이 \\"하나\\"")']);
+    assert.deepEqual(app.copied, ['위치_가져오기("고양이 \\"하나\\"")']);
     app.state("two", "running", null);
     await setImmediate();
     assert.match(app.element("position-report").children[0].textContent, /^고양이 ·/);
     const resetCard = app.element("command-cards").children
-        .find(card => card.children[0]?.textContent === "위치 구하기");
+        .find(card => card.children[0]?.textContent === "위치 가져오기");
     resetCard.children[1].emit("click");
     await setImmediate();
-    assert.equal(app.copied.at(-1), '위치_구하기("고양이")');
+    assert.equal(app.copied.at(-1), '위치_가져오기("고양이")');
 },);
 
 test("each code row copies a complete event template and announces success", async () => {

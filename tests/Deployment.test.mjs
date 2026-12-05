@@ -170,7 +170,7 @@ try {
     report.checks.push("Unmodified background and two actor files initialized and awaited input");
 
     await writeFile(path.join(copiedPractice, "고양이.py"),
-        'def 시작했을_때():\n    위치 = (0, 0)\n    앞으로(37)\n    print("저장한 코드 실행 확인")\n', "utf8",);
+        "def 시작했을_때():\n    위치_정하기((0, 0))\n    앞으로(37)\n    print(\"저장한 코드 실행 확인\")\n", "utf8",);
     const previousRun = initial.runId;
     await request("/api/restart");
     await waitFor(() => state?.runId !== previousRun &&

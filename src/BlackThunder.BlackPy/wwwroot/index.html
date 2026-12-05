@@ -22,6 +22,10 @@
                 <span class="brand-mark" aria-hidden="true">B<span>py</span></span>
                 <div><h1>BlackPy</h1><p class="page-intro">Designed by dove_creative</p></div>
             </div>
+            <div id="notice" class="header-notice" data-state="idle" role="status" aria-live="polite" aria-atomic="true">
+                <span id="notice-spinner" class="notice-spinner" aria-hidden="true" hidden></span>
+                <span id="notice-message" class="notice-message"></span>
+            </div>
             <p id="connection-status" class="connection-status" role="status" aria-live="polite">
                 <span class="connection-dot" aria-hidden="true"></span><span id="connection-label">연결 중</span>
             </p>
@@ -32,7 +36,6 @@
             <button id="restart-button" class="button button-secondary" type="button" disabled>↻ 다시 시작</button>
             <p id="run-status" class="run-status" role="status" aria-live="polite">준비 중이에요</p>
         </section>
-        <div id="notice" class="notice" role="alert" hidden></div>
         <div class="workspace">
             <div class="stage-column">
                 <section class="panel stage-panel" aria-labelledby="stage-title">

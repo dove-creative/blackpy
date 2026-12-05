@@ -569,6 +569,7 @@ namespace BlackThunder.BlackPy
                         FlipHorizontal = sprite.FlipHorizontal, FlipVertical = sprite.FlipVertical,
                         Active = state.Active, Visible = state.Active && state.Visible,
                         Color = sprite.Color, Label = sprite.Label, Speech = sprite.Speech,
+                        Tint = sprite.Tint, Opacity = sprite.Opacity, Hue = sprite.Hue,
                     };
                 }).ToArray(),
             };

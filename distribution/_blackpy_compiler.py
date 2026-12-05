@@ -2,8 +2,6 @@
 
 import ast
 
-from blackpy import STATE_NAMES
-
 
 # Statements kept outside functions. Commands and control flow at the top level
 # are skipped silently so that only events run student commands. Async functions
@@ -120,13 +118,6 @@ class ScriptTransformer(ast.NodeTransformer):
     def visit_Name(self, node):
         if node.id.startswith("__blackpy_"):
             self.error("__blackpy_로 시작하는 이름은 실행기가 사용해요.", node)
-        if node.id in STATE_NAMES:
-            if isinstance(node.ctx, ast.Del):
-                self.error("캐릭터의 상태는 지울 수 없어요.", node)
-            return ast.copy_location(ast.Attribute(
-                value=ast.Name(id="__blackpy_actor__", ctx=ast.Load()),
-                attr=STATE_NAMES[node.id], ctx=node.ctx,
-            ), node,)
         return node
 
     def visit_Call(self, node):
@@ -146,13 +137,13 @@ class ScriptTransformer(ast.NodeTransformer):
         ),),), node,)
 
     def visit_FunctionDef(self, node):
-        if node.name in STATE_NAMES or node.name.startswith("__blackpy_"):
-            self.error("이 이름은 캐릭터의 상태 또는 실행기가 사용해요.", node)
+        if node.name.startswith("__blackpy_"):
+            self.error("__blackpy_로 시작하는 이름은 실행기가 사용해요.", node)
         arguments = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
         arguments += [arg for arg in (node.args.vararg, node.args.kwarg) if arg]
         for argument in arguments:
-            if argument.arg in STATE_NAMES or argument.arg.startswith("__blackpy_"):
-                self.error("함수 입력값에는 캐릭터 상태와 다른 이름을 사용해 주세요.", argument)
+            if argument.arg.startswith("__blackpy_"):
+                self.error("__blackpy_로 시작하는 이름은 실행기가 사용해요.", argument)
 
         node = self.generic_visit(node)
         body = node.body
@@ -186,8 +177,8 @@ class ScriptTransformer(ast.NodeTransformer):
             arguments = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
             arguments += [arg for arg in (node.args.vararg, node.args.kwarg) if arg]
             for argument in arguments:
-                if argument.arg in STATE_NAMES or argument.arg.startswith("__blackpy_"):
-                    self.error("함수 입력값에는 캐릭터 상태와 다른 이름을 사용해 주세요.", argument)
+                if argument.arg.startswith("__blackpy_"):
+                    self.error("__blackpy_로 시작하는 이름은 실행기가 사용해요.", argument)
         previous = self.allow_await
         self.allow_await = False
         try:
@@ -211,29 +202,23 @@ class ScriptTransformer(ast.NodeTransformer):
             node.simple = 0
         return node
 
-    def visit_NamedExpr(self, node):
-        if node.target.id in STATE_NAMES:
-            self.error("상태를 바꿀 때에는 := 대신 별도의 대입문을 사용해 주세요.", node)
-        return self.generic_visit(node)
-
     def visit_ExceptHandler(self, node):
-        if node.name and (node.name in STATE_NAMES or node.name.startswith("__blackpy_")):
-            self.error("오류를 받을 이름은 캐릭터 상태와 다르게 정해 주세요.", node)
+        if node.name and node.name.startswith("__blackpy_"):
+            self.error("__blackpy_로 시작하는 이름은 실행기가 사용해요.", node)
         return self.generic_visit(node)
 
     def visit_Global(self, node):
         if any(name.startswith("__blackpy_") for name in node.names):
             self.error("__blackpy_로 시작하는 이름은 실행기가 사용해요.", node)
-        node.names = [name for name in node.names if name not in STATE_NAMES]
-        return node if node.names else ast.copy_location(ast.Pass(), node)
+        return node
 
     visit_Nonlocal = visit_Global
 
     def visit_Import(self, node):
         for alias in node.names:
             name = alias.asname or alias.name.split(".")[0]
-            if name in STATE_NAMES or name.startswith("__blackpy_"):
-                self.error("가져올 이름은 캐릭터 상태와 다르게 정해 주세요.", node)
+            if name.startswith("__blackpy_"):
+                self.error("__blackpy_로 시작하는 이름은 실행기가 사용해요.", node)
         return node
 
     def visit_ImportFrom(self, node):

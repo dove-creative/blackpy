@@ -35,7 +35,7 @@ def 방송_받았을_때(방송):
     말하기(방송, 시간=None)
 `, "", `
 def 시작했을_때():
-    물고기 = 객체_구하기("물고기")
+    물고기 = 객체_가져오기("물고기")
     물고기.복제하기()
     기다리기(0.1)
     방송하기("준비 완료")
@@ -86,16 +86,16 @@ def 키_누름(키):
 복사본 = None
 
 def 시작했을_때():
-    print("PROTOTYPE", 객체_구하기("물고기").활성화_상태)
+    print("PROTOTYPE", 객체_가져오기("물고기").활성화_상태_가져오기())
 
 def 키_누름(키):
     global 복사본
     if 키 == "c":
-        복사본 = 객체_구하기("물고기").복제하기()
+        복사본 = 객체_가져오기("물고기").복제하기()
     elif 키 == "d":
-        복사본.활성화_설정하기(False)
+        복사본.활성화_상태_설정하기(False)
     elif 키 == "e":
-        복사본.활성화_설정하기(True)
+        복사본.활성화_상태_설정하기(True)
     elif 키 == "x":
         복사본.삭제하기()
     elif 키 == "b":
@@ -176,7 +176,7 @@ test("clones participate in real physics contacts and can delete during movement
     });
     await host.write(`
 def 시작했을_때():
-    힘_작용(0, 3)
+    힘_작용하기(0, 3)
     기다리기(5)
     print("STALE_WORK")
 
@@ -194,7 +194,7 @@ def 닿는_중_종료(상대):
 `, `
 def 키_누름(키):
     if 키 == "c":
-        객체_구하기("물고기").복제하기()
+        객체_가져오기("물고기").복제하기()
 `, project);
     await host.run();
     await host.wait(() => host.state.scene.sprites.length === 2, "prototype scene ready");

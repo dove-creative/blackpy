@@ -21,7 +21,7 @@ async function sample(name, check) {
     }
 }
 
-test("stamp sample follows the mouse, changes costumes, stops independently and resets on restart", async () => {
+test("stamp sample follows the mouse, changes costumes, stops the whole stage and resets on restart", async () => {
     await sample("08-stamp", async host => {
         const stampCount = () => host.state?.scene?.stamps?.length;
         const actor = () => host.sprite("도장");
@@ -40,14 +40,14 @@ test("stamp sample follows the mouse, changes costumes, stops independently and 
         assert.equal(host.state.scene.stamps[0].kind, "star");
         await press("c");
         await host.wait(() => stampCount() === 0, "sample clear");
-        await press("x");
-        await host.wait(() => actor()?.speech === "여기서 멈췄어요!", "sample local stop");
-        assert.equal(host.state.status, "running");
-        const frozenX = actor().x;
-        await host.input("pointermove", { x: -120, y: -60 });
-        await host.input("keydown", { key: "탈출" });
+        await press("탈출");
+        await host.wait(() => actor()?.speech === "여기서 멈췄어요!", "sample whole-stage stop");
         await host.done();
         assert.equal(host.state.status, "completed");
+        const frozenX = actor().x;
+        const lateInput = await host.request("/api/input", { runId: host.state.runId,
+            kind: "pointermove", x: -120, y: -60 });
+        assert.equal(lateInput.status, 409);
         assert.equal(actor().x, frozenX);
         assert.equal(host.text().split("도장 멈춤").length - 1, 1);
         assert.equal(host.text().split("무대 멈춤").length - 1, 1);

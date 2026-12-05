@@ -45,6 +45,9 @@ namespace BlackThunder.BlackPy
         public double Heading { get; set; }
         public double DrawingHeadingOffset { get; set; }
         public string Color { get; set; } = "#ffb347";
+        public string Tint { get; set; } = "#FFFFFF";
+        public double Opacity { get; set; } = 1;
+        public double Hue { get; set; }
         public bool Visible { get; set; } = true;
         public bool Active { get; set; } = true;
         public bool FlipHorizontal { get; set; }
@@ -208,6 +211,9 @@ namespace BlackThunder.BlackPy
                 if (sprite.Speech == null || sprite.Speech.Length > 200)
                     throw Invalid("말풍선은 200자까지 사용할 수 있습니다.");
                 if (!ValidColor(sprite.Color)) throw Invalid("색은 #으로 시작하는 여섯 자리 색상 코드로 적어 주세요.");
+                if (!ValidColor(sprite.Tint)) throw Invalid("색은 #으로 시작하는 여섯 자리 색상 코드로 적어 주세요.");
+                ValidateNumber(sprite.Opacity, 0, 1, "불투명도");
+                ValidateNumber(sprite.Hue, 0, 360, "색조");
 
                 ValidateNumber(sprite.X, -100000, 100000, "가로 위치");
                 ValidateNumber(sprite.Y, -100000, 100000, "세로 위치");
@@ -227,6 +233,7 @@ namespace BlackThunder.BlackPy
                     Heading = sprite.Heading,
                     DrawingHeadingOffset = sprite.DrawingHeadingOffset,
                     Color = sprite.Color,
+                    Tint = sprite.Tint, Opacity = sprite.Opacity, Hue = sprite.Hue,
                     Visible = sprite.Active && sprite.Visible,
                     Active = sprite.Active,
                     FlipHorizontal = sprite.FlipHorizontal,

@@ -40,9 +40,9 @@ test("normal moves finish before the next line and actors move simultaneously", 
 },);
 
 test("state assignments and helper calls bind to their own actor", async () => {
-    await host.write('def 돌기():\n    방향 += 90\n\ndef 시작했을_때():\n    위치 = (12, 25)\n' +
-        '    크기 = 2\n    속도 = 2\n    돌기()\n    앞으로(20)\n    말하기("내 말풍선", 시간=None)\n',
-        'def 시작했을_때():\n    위치 = (100, -25)\n    말하기("자동차 말풍선", 시간=None)\n',);
+    await host.write("def 돌기():\n    바라보기(방향_가져오기() + (90))\n\ndef 시작했을_때():\n    위치_정하기((12, 25))\n" +
+        "    크기_정하기(2)\n    속도_정하기(2)\n    돌기()\n    앞으로(20)\n    말하기(\"내 말풍선\", 시간=None)\n",
+        "def 시작했을_때():\n    위치_정하기((100, -25))\n    말하기(\"자동차 말풍선\", 시간=None)\n",);
     await host.run();
     await host.done();
     assert.equal(host.state.status, "completed", host.text());
@@ -152,7 +152,7 @@ test("the stage page links its own BlackPy tab icon", async () => {
 },);
 
 test("last browser disconnect stops execution and reconnect retains the scene", async () => {
-    await host.write('def 시작했을_때():\n    위치 = (70, 20)\n    print("연결 확인")\n\ndef 자신_클릭():\n    pass\n');
+    await host.write("def 시작했을_때():\n    위치_정하기((70, 20))\n    print(\"연결 확인\")\n\ndef 자신_클릭():\n    pass\n");
     await host.run();
     await host.wait(() => host.text().includes("연결 확인"), "disconnect preparation");
     const extra = await host.connect();
@@ -168,7 +168,7 @@ test("last browser disconnect stops execution and reconnect retains the scene", 
 },);
 
 test("nonfinite state fails with a student error and output remains bounded", async () => {
-    await host.write('def 시작했을_때():\n    속도 = float("nan")\n');
+    await host.write("def 시작했을_때():\n    속도_정하기(float(\"nan\"))\n");
     await host.run();
     await host.done();
     assert.equal(host.state.status, "error");

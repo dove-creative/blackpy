@@ -61,7 +61,7 @@ namespace BlackThunder.BlackPy
                 && MinX == source.MinX && MinY == source.MinY && MaxX == source.MaxX && MaxY == source.MaxY
                 && Rgba.AsSpan().SequenceEqual(source.Rgba);
 
-            public Pixel Sample(double x, double y)
+            public Pixel Sample(double x, double y, double red, double green, double blue, double hue)
             {
                 if (x < MinX || x >= MaxX || y < MinY || y >= MaxY) return default;
 
@@ -73,7 +73,10 @@ namespace BlackThunder.BlackPy
                 var bottom = Math.Min(top + 1, Height - 1);
                 var dx = sampleX - left;
                 var dy = sampleY - top;
-                return Pixel.Mix(Read(left, top), Read(right, top), Read(left, bottom), Read(right, bottom), dx, dy);
+                return Pixel.Mix(Read(left, top).Effect(red, green, blue, hue),
+                    Read(right, top).Effect(red, green, blue, hue),
+                    Read(left, bottom).Effect(red, green, blue, hue),
+                    Read(right, bottom).Effect(red, green, blue, hue), dx, dy);
             }
 
             private Pixel Read(int x, int y)
@@ -108,6 +111,28 @@ namespace BlackThunder.BlackPy
             }
 
             public int ToRgb() => (Channel(R / A) << 16) | (Channel(G / A) << 8) | Channel(B / A);
+
+            public Pixel WithOpacity(double opacity) => new(R * opacity, G * opacity, B * opacity, A * opacity);
+
+            public Pixel Effect(double red, double green, double blue, double angle)
+            {
+                if (A == 0 || (red == 1 && green == 1 && blue == 1 && angle == 0)) return this;
+                var r = R / A * red;
+                var g = G / A * green;
+                var b = B / A * blue;
+                var maximum = Math.Max(r, Math.Max(g, b));
+                var minimum = Math.Min(r, Math.Min(g, b));
+                var delta = maximum - minimum;
+                if (delta == 0) return new Pixel(Channel(r) * A, Channel(g) * A, Channel(b) * A, A);
+                var hue = maximum == r ? (g - b) / delta : maximum == g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+                hue = ((hue + angle / 60) % 6 + 6) % 6;
+                var x = delta * (1 - Math.Abs(hue % 2 - 1));
+                var channels = hue < 1 ? (delta, x, 0.0) : hue < 2 ? (x, delta, 0.0)
+                    : hue < 3 ? (0.0, delta, x) : hue < 4 ? (0.0, x, delta)
+                    : hue < 5 ? (x, 0.0, delta) : (delta, 0.0, x);
+                return new Pixel(Channel(channels.Item1 + minimum) * A,
+                    Channel(channels.Item2 + minimum) * A, Channel(channels.Item3 + minimum) * A, A);
+            }
 
             public static Pixel Mix(Pixel a, Pixel b, Pixel c, Pixel d, double x, double y)
             {
@@ -155,15 +180,26 @@ namespace BlackThunder.BlackPy
             private readonly double _height;
             private readonly double _cosine;
             private readonly double _sine;
+            private readonly double _red;
+            private readonly double _green;
+            private readonly double _blue;
+            private readonly double _hue;
+            private readonly double _opacity;
 
             public Layer(Raster raster, double x, double y, double width, double height, double heading,
-                bool horizontal = false, bool vertical = false)
+                bool horizontal = false, bool vertical = false, string tint = "#FFFFFF", double hue = 0,
+                double opacity = 1)
             {
                 if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(width)
                     || !double.IsFinite(height) || !double.IsFinite(heading) || width <= 0 || height <= 0)
                     throw Invalid("색을 확인할 그림의 위치와 크기를 확인해 주세요.");
 
                 _raster = raster;
+                _red = Convert.ToInt32(tint.Substring(1, 2), 16) / 255.0;
+                _green = Convert.ToInt32(tint.Substring(3, 2), 16) / 255.0;
+                _blue = Convert.ToInt32(tint.Substring(5, 2), 16) / 255.0;
+                _hue = hue;
+                _opacity = opacity;
                 _x = x;
                 _y = y;
                 _width = horizontal ? -width : width;
@@ -198,7 +234,7 @@ namespace BlackThunder.BlackPy
                 var dx = x + 0.5 - _x;
                 var dy = y + 0.5 - _y;
                 return _raster.Sample((_cosine * dx - _sine * dy) / _width,
-                    (_sine * dx + _cosine * dy) / _height);
+                    (_sine * dx + _cosine * dy) / _height, _red, _green, _blue, _hue).WithOpacity(_opacity);
             }
         }
 
@@ -295,7 +331,7 @@ namespace BlackThunder.BlackPy
             Asset(sprite.Image == null ? "sprite:" + sprite.Kind : "image:" + sprite.Image),
             StageWidth / 2.0 + sprite.X, StageHeight / 2.0 - sprite.Y,
             sprite.Width, sprite.Height, sprite.Heading + sprite.DrawingHeadingOffset,
-            sprite.FlipHorizontal, sprite.FlipVertical);
+            sprite.FlipHorizontal, sprite.FlipVertical, sprite.Tint, sprite.Hue, sprite.Opacity);
 
         private Raster Asset(string key)
         {

@@ -92,10 +92,10 @@ test("a start loop moves in 0.1 steps until space is held", async () => {
 test("background ignores actor functions while actor movement and shared commands still run", async () => {
     const commonSource = 'def 시작했을_때():\n    앞으로(40)\n    왼쪽_돌기(90)\n    말하기("완료", 시간=None)\n';
     const background = 'def 시작했을_때():\n    앞으로(100)\n    오른쪽으로돌기(90)\n    좌표로(100, 100)\n' +
-        '    바라보기(90)\n    속도_변경(2)\n    크기_바꾸기(1)\n    크기_정하기(2)\n' +
-        '    가시성_설정(False)\n    물리_설정("물리")\n    무게_설정(10)\n    힘_작용(90, 10)\n' +
-        '    정지()\n    이름_정하기("다른 배경")\n' + commonSource.replace("def 시작했을_때():\n", "") +
-        '    기다리기(0.05)\n    객체_구하기("자동차").알리기("호출 완료")\n' +
+        "    바라보기(90)\n    속도_변경(2)\n    크기_키우기(1)\n    크기_정하기(2)\n" +
+        "    가시성_설정(False)\n    물리_설정(\"물리\")\n    무게_정하기(10)\n    힘_작용하기(90, 10)\n" +
+        "    정지하기()\n    이름_정하기(\"다른 배경\")\n" + commonSource.replace("def 시작했을_때():\n", "") +
+        "    기다리기(0.05)\n    객체_가져오기(\"자동차\").알리기(\"호출 완료\")\n" +
         'def 닿는_중(목록):\n    raise RuntimeError("실행되면 안 됨")\n' +
         'def 키_누름_중(키):\n    앞으로(1)\n    오른쪽_돌기(90)\n    말하기(*키)\n';
     await host.write(commonSource, 'def 알리기(내용):\n    말하기(내용, 시간=None)\n', background);
@@ -131,7 +131,7 @@ test("held speech stays while the key is held and clears when it is released", a
 },);
 
 test("top-level commands are skipped while assignments and events run", async () => {
-    await host.write('위치 = (40, 50)\n말하기("함수 밖", 시간=None)\n앞으로(100)\nprint("TOP_LEVEL")\n' +
+    await host.write("초기_설정 = 위치_정하기((40, 50))\n말하기(\"함수 밖\", 시간=None)\n앞으로(100)\nprint(\"TOP_LEVEL\")\n" +
         'def 시작했을_때():\n    print("START_RAN")\n    말하기("시작", 시간=None)\n',);
     await host.run();
     await host.wait(() => host.sprite()?.speech === "시작", "start event runs");
@@ -172,9 +172,9 @@ test("timed speech accepts mixed values, waits for its caller and leaves other a
 
 test("held keys combine, releasing one keeps the other moving, and release ends new calls", async () => {
     await host.write('def 키_누름(누른_키):\n    print("DOWN", 누른_키)\n' +
-        '\ndef 키_누름_중(누른_키들):\n    if "오른쪽" in 누른_키들:\n        방향 = 0\n' +
-        '        앞으로(0.5)\n    if "위" in 누른_키들:\n        방향 = 90\n        앞으로(0.5)\n' +
-        '\ndef 키_누름_끝(누른_키):\n    print("UP", 누른_키, 위치[0], 위치[1])\n',);
+        "\ndef 키_누름_중(누른_키들):\n    if \"오른쪽\" in 누른_키들:\n        바라보기(0)\n" +
+        "        앞으로(0.5)\n    if \"위\" in 누른_키들:\n        바라보기(90)\n        앞으로(0.5)\n" +
+        "\ndef 키_누름_끝(누른_키):\n    print(\"UP\", 누른_키, 위치_가져오기()[0], 위치_가져오기()[1])\n",);
     await host.run();
     await host.wait(() => host.sprite(), "initial scene");
     await host.input("keydown", { key: "오른쪽" });
@@ -241,7 +241,7 @@ test("same-key callbacks are suppressed while other keys and sequential object c
     await host.write('def 키_누름(누른_키):\n    print("KEY", 누른_키)\n' +
         '    if 누른_키 == "오른쪽" or 누른_키 == "위":\n        앞으로(60)\n' +
         '\ndef 받기(내용):\n    print("CALL", 내용)\n    기다리기(0.3)\n', "",
-        'def 자신_클릭():\n    객체_구하기("고양이").받기("A")\n    객체_구하기("고양이").받기("A")\n    객체_구하기("고양이").받기("B")\n',);
+        "def 자신_클릭():\n    객체_가져오기(\"고양이\").받기(\"A\")\n    객체_가져오기(\"고양이\").받기(\"A\")\n    객체_가져오기(\"고양이\").받기(\"B\")\n",);
     await host.run();
     await host.wait(() => host.sprite(), "initial scene");
     for (const key of ["오른쪽", "오른쪽", "위"]) {
@@ -263,35 +263,35 @@ test("mouse buttons share key events and queries while self click ownership stay
 
 
 def 시작했을_때():
-    print("MOUSE_READY", 이름)
+    print("MOUSE_READY", 이름_가져오기())
 
 
 def 키_누름(키):
-    print("MOUSE_DOWN", 이름, 키)
+    print("MOUSE_DOWN", 이름_가져오기(), 키)
 
 
 def 키_누름_중(키들):
-    print("MOUSE_HELD", 이름, json.dumps([키들, 누른_키들_가져오기()], ensure_ascii=False))
+    print("MOUSE_HELD", 이름_가져오기(), json.dumps([키들, 누른_키들_가져오기()], ensure_ascii=False))
 
 
 def 키_누름_끝(키):
-    print("MOUSE_UP", 이름, 키)
+    print("MOUSE_UP", 이름_가져오기(), 키)
 
 
 def 자신_클릭():
-    print("SELF_LEFT", 이름)
+    print("SELF_LEFT", 이름_가져오기())
 
 
 def 자신_클릭_중():
-    print("SELF_HELD", 이름)
+    print("SELF_HELD", 이름_가져오기())
 
 
 def 자신_클릭_끝():
-    print("SELF_UP", 이름)
+    print("SELF_UP", 이름_가져오기())
 
 
 def 자신_우클릭():
-    print("SELF_RIGHT", 이름)
+    print("SELF_RIGHT", 이름_가져오기())
 `;
     await host.write(source, source, source);
     await host.run();
@@ -352,7 +352,7 @@ test("contact enter, every-frame stay and exit carry the matching names", async 
     await host.write('def 닿았을_때(상대):\n    print("ENTER", 상대)\n' +
         '\ndef 닿는_중(이름_리스트):\n    print("STAY", 이름_리스트)\n' +
         '\ndef 닿는_중_종료(상대):\n    print("EXIT", 상대)\n',
-        'def 키_누름(누른_키):\n    가시성 = False\n', "", project,);
+        "def 키_누름(누른_키):\n    가시성_설정(False)\n", "", project,);
     await host.run();
     await host.wait(() => (host.text().match(/STAY/g)?.length || 0) >= 3, "contact stay");
     assert.match(host.text(), /^ENTER 자동차$/m);
@@ -365,7 +365,7 @@ test("contact enter, every-frame stay and exit carry the matching names", async 
 
 test("focus reset emits releases and removes held input", async () => {
     await host.write('def 키_누름_중(누른_키들):\n    앞으로(0.5)\n' +
-        '\ndef 키_누름_끝(누른_키):\n    print("RESET_KEY", 위치[0], 위치[1])\n' +
+        "\ndef 키_누름_끝(누른_키):\n    print(\"RESET_KEY\", 위치_가져오기()[0], 위치_가져오기()[1])\n" +
         '\ndef 자신_클릭_끝():\n    print("RESET_POINTER")\n',);
     await host.run();
     await host.wait(() => host.sprite(), "initial scene");

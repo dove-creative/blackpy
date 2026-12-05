@@ -11,6 +11,8 @@
     const connectionLabel = document.getElementById("connection-label");
     const runStatus = document.getElementById("run-status");
     const notice = document.getElementById("notice");
+    const noticeMessage = document.getElementById("notice-message");
+    const noticeSpinner = document.getElementById("notice-spinner");
     const startButton = document.getElementById("start-button");
     const stopButton = document.getElementById("stop-button");
     const restartButton = document.getElementById("restart-button");
@@ -45,6 +47,7 @@
     let pixelRatio = 1;
     let connectionNotice = "";
     let actionNotice = "";
+    let progressNotice = "";
     let inputRunId = null;
     let capturedPointer = null;
     let project = null;
@@ -368,13 +371,16 @@
         }
 
         runStatus.dataset.status = state.status;
-        const message = connectionNotice || actionNotice || state.error || "";
+        const message = connectionNotice || actionNotice || progressNotice || state.error || "";
+        const loading = Boolean(progressNotice) && !connectionNotice && !actionNotice;
 
-        if (notice.textContent !== message) {
-            notice.textContent = message;
+        if (noticeMessage.textContent !== message) {
+            noticeMessage.textContent = message;
+            notice.title = message;
         }
 
-        notice.hidden = message.length === 0;
+        notice.dataset.state = message ? (loading ? "loading" : "error") : "idle";
+        noticeSpinner.hidden = !loading;
         updateInput();
         const answerRunId = connected && receivedSnapshot && state.status === "running" ? state.runId : null;
         textInput.update(answerRunId, state.scene?.textInput, requestPending);
@@ -638,7 +644,7 @@
         try {
             let requestBody;
             if (action !== "stop") {
-                actionNotice = "그림을 준비하고 있어요.";
+                progressNotice = "그림을 불러오는 중입니다.";
                 updateControls();
                 preparedAssets?.dispose();
                 preparedAssets = await window.BlackPyColorAssets.prepare(token);
@@ -669,6 +675,7 @@
             preparedAssets = null;
             actionNotice = error instanceof Error ? error.message : "연결을 확인해 주세요.";
         } finally {
+            progressNotice = "";
             requestPending = false;
             updateControls();
         }

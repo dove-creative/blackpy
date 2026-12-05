@@ -50,7 +50,7 @@ class SimulationBridgeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_motion_is_sent_once_and_resumes_with_resolved_pose(self):
         runtime = await self.prepare(
-            '결과 = []\ndef 시작했을_때():\n    앞으로(100)\n    결과.append(위치)\n',
+            '결과 = []\ndef 시작했을_때():\n    앞으로(100)\n    결과.append(위치_가져오기())\n',
         )
         requests = []
 

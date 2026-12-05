@@ -109,7 +109,7 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_updates_include_hidden_actors_and_background_and_stop_on_lifecycle(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 업데이트될_때():\n    기록.append(이름)\n',
+            '기록 = []\ndef 업데이트될_때():\n    기록.append(이름_가져오기())\n',
             '배경_횟수 = []\ndef 업데이트될_때():\n    배경_횟수.append(1)\n',
         )
         actor = runtime.actors[0]
@@ -127,7 +127,7 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
         await actor.set_active(True)
         await tick(runtime)
         self.assertGreater(runtime.update_generations[actor.id], previous_generation)
-        runtime.request_stop(actor)
+        runtime.request_stop()
         await tick(runtime)
         self.assertEqual(runtime.shared_variables["기록"].count("고양이"), 3)
         await clone.delete()
@@ -147,7 +147,7 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
             '기록 = []\ndef 시작했을_때():\n    좌표로(12, 34)\n'
             '    대상들 = 닿은_객체_리스트_가져오기()\n'
             '    if "#00FF00" in 닿은_색_리스트_가져오기():\n'
-            '        기록.append((위치, 대상들))\n',
+            '        기록.append((위치_가져오기(), 대상들))\n',
         )
         self.addAsyncCleanup(runtime.close)
         await runtime.initialize()

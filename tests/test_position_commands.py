@@ -72,7 +72,7 @@ class PositionCommandsTests(unittest.IsolatedAsyncioTestCase):
     async def test_student_commands_accept_both_forms_and_resume_after_diagonal_motion(self):
         runtime = await self.prepare(
             '기록 = []\ndef 시작했을_때():\n    위치_정하기([10, 20])\n'
-            '    위치로_가기(70, 100)\n    기록.append(위치)\n',
+            '    위치로_가기(70, 100)\n    기록.append(위치_가져오기())\n',
         )
         runtime.start()
         await settle()
@@ -218,7 +218,7 @@ class PositionCommandsTests(unittest.IsolatedAsyncioTestCase):
     async def test_remote_move_is_submitted_once_and_uses_resolved_completion_position(self):
         runtime = await self.prepare(
             '기록 = []\ndef 시작했을_때():\n    위치_정하기((10, 20))\n'
-            '    위치로_가기((70, 100))\n    기록.append(위치)\n',
+            '    위치로_가기((70, 100))\n    기록.append(위치_가져오기())\n',
         )
         requests = []
 

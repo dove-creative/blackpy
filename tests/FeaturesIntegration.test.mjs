@@ -16,13 +16,13 @@ const press = async key => {
 };
 const occurrences = text => host.text().split("\n").filter(line => line === text).length;
 
-test("game-running state follows local stop, global stop and UI restart without a manual flag", async () => {
+test("game-running state follows whole-stage stop and UI restart without a manual flag", async () => {
     await host.write(`
-초기_상태 = 게임_중
+초기_상태 = 실행_여부_가져오기()
 
 def 시작했을_때():
-    print("CAT_START", 게임_중, 초기_상태)
-    while 게임_중:
+    print("CAT_START", 실행_여부_가져오기(), 초기_상태)
+    while 실행_여부_가져오기():
         앞으로(200)
         기다리기(1)
     print("AFTER_LOOP")
@@ -33,35 +33,34 @@ def 키_누름(키):
         print("AFTER_STOP")
 
 def 멈췄을_때():
-    print("CAT_STOP", 게임_중)
+    print("CAT_STOP", 실행_여부_가져오기())
     말하기("끝났어요!", 시간=None)
 `, `
 def 시작했을_때():
-    print("CAR_START", 게임_중)
+    print("CAR_START", 실행_여부_가져오기())
 
 def 멈췄을_때():
-    print("CAR_STOP", 게임_중)
+    print("CAR_STOP", 실행_여부_가져오기())
 `, `
 def 키_누름(키):
     if 키 == "p":
-        print("STATES", 게임_중, 객체_구하기("고양이").게임_중, 객체_구하기("자동차").게임_중)
+        print("STATES", 실행_여부_가져오기(), 객체_가져오기("고양이").실행_여부_가져오기(), 객체_가져오기("자동차").실행_여부_가져오기())
     elif 키 == "a":
-        모두_멈추기()
+        멈추기()
 
 def 멈췄을_때():
-    print("BACKGROUND_STOP", 게임_중)
+    print("BACKGROUND_STOP", 실행_여부_가져오기())
 `);
     await host.run();
     await host.wait(() => host.sprite()?.x > -80 && occurrences("CAT_START True False") === 1,
         "started state and loop motion");
     assert.equal(occurrences("CAR_START True"), 1);
+    await press("p");
+    await host.wait(() => occurrences("STATES True True True") === 1, "all objects running before stop");
     await press("s");
     await host.wait(() => occurrences("CAT_STOP False") === 1 && host.sprite()?.speech === "끝났어요!",
-        "local stop updates state before cleanup");
-    await press("p");
-    await host.wait(() => occurrences("STATES True False True") === 1, "only the stopped actor is false");
+        "stop updates state before cleanup");
     assert.doesNotMatch(host.text(), /AFTER_LOOP|AFTER_STOP/);
-    await host.input("keydown", { key: "a" });
     await host.done();
     assert.equal(occurrences("CAT_STOP False"), 1);
     assert.equal(occurrences("CAR_STOP False"), 1);
@@ -92,7 +91,7 @@ test("mouse following, selected images, fixed stamps, clearing and restart work 
     await host.write([
         "def 시작했을_때():",
         "    while True:",
-        "        위치 = 위치_구하기('마우스')",
+        "        위치_정하기(위치_가져오기('마우스'))",
         "        기다리기(0.01)",
         "",
         "def 자신_클릭():",
@@ -100,12 +99,12 @@ test("mouse following, selected images, fixed stamps, clearing and restart work 
         "",
         "def 키_누름(키):",
         "    if 키 == 's':",
-        "        방향 = 90",
+        "        바라보기(90)",
         "        크기_정하기(1.5)",
         "        뒤집기('가로')",
         "    elif 키 == 'n':",
         "        다음_모양으로()",
-        "        방향 = 0",
+        "        바라보기(0)",
         "        크기_정하기(0.75)",
     ].join("\n"), "", [
         "def 키_누름(키):",
@@ -169,7 +168,7 @@ test("mouse following, selected images, fixed stamps, clearing and restart work 
     assert.equal(host.state.error, null);
 });
 
-test("local stop freezes its motion and physics while others continue, then global stop cleans each once", async () => {
+test("stop from one actor freezes every motion and physics body and cleans each once", async () => {
     const project = defaultProject();
     Object.assign(project.actors[0], { y: 100, physics: "물리", gravity: 0.5 });
     Object.assign(project.actors[1], { x: -100, y: -150, heading: 0, physics: "없음" });
@@ -202,32 +201,30 @@ test("local stop freezes its motion and physics while others continue, then glob
     ].join("\n"), [
         "def 키_누름(키):",
         "    if 키 == 'g':",
-        "        모두_멈추기()",
+        "        멈추기()",
         "        print('BG_AFTER_STOP')",
         "",
         "def 멈췄을_때():",
         "    print('BG_STOP')",
-        "    모두_멈추기()",
+        "    멈추기()",
         "    말하기('모두 종료', 시간=None)",
     ].join("\n"), project);
     await host.run();
     await host.wait(() => host.sprite()?.x > -60 && host.sprite()?.y < 100, "moving physics actor");
     await press("x");
-    await host.wait(() => host.sprite()?.speech === "고양이 종료", "local stop cleanup");
+    await host.wait(() => host.sprite()?.speech === "고양이 종료", "whole-stage stop cleanup");
     const stoppedPose = { x: host.sprite().x, y: host.sprite().y, heading: host.sprite().heading };
     const otherPosition = host.sprite("자동차").x;
-    await press("r");
-    await host.wait(() => occurrences("CAR_RUNNING") === 1 && host.sprite("자동차")?.x > otherPosition + 30,
-        "other actor keeps moving and accepting events");
+    await host.done();
+    const lateInput = await host.request("/api/input", { runId: host.state.runId, kind: "keydown", key: "r" });
+    assert.equal(lateInput.status, 409);
+    assert.equal(occurrences("CAR_RUNNING"), 0);
+    assert.ok(near(host.sprite("자동차").x, otherPosition));
     assert.ok(near(host.sprite().x, stoppedPose.x));
     assert.ok(near(host.sprite().y, stoppedPose.y));
     assert.equal(host.sprite().heading, stoppedPose.heading);
     assert.equal(occurrences("CAT_STOP"), 1);
     assert.doesNotMatch(host.text(), /CAT_AFTER_STOP|CAT_MOTION_FINISHED/);
-    assert.equal(host.state.status, "running");
-
-    await host.input("keydown", { key: "g" });
-    await host.done();
     assert.equal(host.state.status, "completed");
     for (const message of ["CAT_STOP", "CAR_STOP", "BG_STOP"])
         assert.equal(occurrences(message), 1, host.text());
@@ -247,7 +244,7 @@ test("UI stop waits for final cleanup text and preserves results without reporti
         "def 멈췄을_때():",
         "    기다리기(0.05)",
         "    말하기('정리 완료', 시간=None)",
-        "    print(이름, 'CLEANED')",
+        "    print(이름_가져오기(), 'CLEANED')",
     ].join("\n");
     await host.write(actor, actor, [
         "def 시작했을_때():",

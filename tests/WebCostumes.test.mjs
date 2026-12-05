@@ -15,12 +15,12 @@ test("new event and appearance commands are discoverable in their agreed groups"
     assert.equal(events[1].rows.at(-1).code, "누른_키들_가져오기()");
     assert.equal(events[1].rows.at(-1).kind, "value");
     assert.deepEqual(events.at(-1).rows.map(row => row.code), [
-        "게임_중", "멈추기()", "모두_멈추기()", "def 멈췄을_때():\n    pass",
+        "실행_여부_가져오기()", "멈추기()", "def 멈췄을_때():\n    pass",
     ]);
     assert.equal(events.at(-1).rows[0].kind, "value");
-    const locations = availableCards("sensing", "토핑").find(card => card.title === "위치 구하기");
+    const locations = availableCards("sensing", "토핑").find(card => card.title === "위치 가져오기");
     assert.deepEqual(locations.rows.map(row => [row.code, row.kind]), [
-        ['위치_구하기("토핑")', "value"], ['위치_구하기("마우스")', "value"],
+        ['위치_가져오기("토핑")', "value"], ['위치_가져오기("마우스")', "value"],
     ]);
     assert.ok(!availableCards("sensing").some(card => card.rows.some(row => row.code.includes("누른_키들"))));
     assert.equal(categories.find(category => category.id === "looks").label, "형태");

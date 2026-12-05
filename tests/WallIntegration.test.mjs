@@ -22,7 +22,7 @@ test("wall contact reflects the remaining finite move with the ordinary contact 
     await host.write(`
 def 시작했을_때():
     앞으로(200)
-    print("FINISHED", 위치[0], 방향)
+    print("FINISHED", 위치_가져오기()[0], 방향_가져오기())
 
 def 닿았을_때(상대):
     print("ENTER", 상대)
@@ -49,14 +49,14 @@ def 닿았을_때(상대):
     print("ENTER", 상대)
 
 def 닿는_중(상대_리스트):
-    if "오른쪽_벽" in 상대_리스트 and "위쪽_벽" in 닿은_객체_리스트:
+    if "오른쪽_벽" in 상대_리스트 and "위쪽_벽" in 닿은_객체_리스트_가져오기():
         print("BOTH")
 
 def 닿는_중_종료(상대):
     print("EXIT", 상대)
 
 def 키_누름(키):
-    위치 = (0, 0)
+    위치_정하기((0, 0))
 `, "", "", projectAt(368, 268));
     await host.run();
     await host.wait(() => count("BOTH") >= 3, "both corner contacts in held lists");
@@ -71,15 +71,15 @@ def 키_누름(키):
 test("visual-only reflection preserves motion while the default reflects physical velocity", async () => {
     await host.write(`
 def 시작했을_때():
-    힘_작용(0, 2)
+    힘_작용하기(0, 2)
 
 def 키_누름(키):
     if 키 == "f":
         뒤집기("가로", 옵션="모양만")
-        print("VISUAL", 방향)
+        print("VISUAL", 방향_가져오기())
     elif 키 == "p":
         뒤집기("가로")
-        print("PHYSICAL", 방향)
+        print("PHYSICAL", 방향_가져오기())
 `, "", "", projectAt(-140, 0, "물리"));
     await host.run();
     await host.wait(() => host.sprite()?.x > -120, "physical movement starts");
@@ -102,7 +102,7 @@ def 키_누름(키):
 test("a dynamic body bounces from a wall instead of losing its incoming velocity", async () => {
     await host.write(`
 def 시작했을_때():
-    힘_작용(0, 3)
+    힘_작용하기(0, 3)
 
 def 닿았을_때(상대):
     if 상대 == "오른쪽_벽":

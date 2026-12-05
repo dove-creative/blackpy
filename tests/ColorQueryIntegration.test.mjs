@@ -43,7 +43,7 @@ def 업데이트될_때():
     좌표로(300, 0)
     print("RIGHT", 닿은_색_리스트_가져오기())
     if 검사_수 == 3:
-        모두_멈추기()
+        멈추기()
 `, "", "", project);
         await startPrepared(host, await prepare(host));
         const result = await host.done();
@@ -68,7 +68,7 @@ def 업데이트될_때():
         앞으로(0.5)
         기다리기(0.3)
     elif 반복_수 == 2:
-        print("POSITION", 위치)
+        print("POSITION", 위치_가져오기())
 
 def 키_누름(키):
     print("KEY", 키)
@@ -132,7 +132,7 @@ test("object getter uses current names and wall names after teleport", async () 
         project.actors[0].trigger = true;
         project.actors[1].trigger = true;
         await host.write(`def 시작했을_때():
-    대상 = 객체_구하기("자동차")
+    대상 = 객체_가져오기("자동차")
     대상.이름_바꾸기()
     좌표로(150, 0)
     print("OBJECT", 닿은_객체_리스트_가져오기())
@@ -161,11 +161,11 @@ def 끝내기():
 `, "", `복사 = None
 def 키_누름(키):
     global 복사
-    대상 = 객체_구하기("고양이")
+    대상 = 객체_가져오기("고양이")
     if 키 == "d":
-        대상.활성화_설정하기(False)
+        대상.활성화_상태_설정하기(False)
     elif 키 == "e":
-        대상.활성화_설정하기(True)
+        대상.활성화_상태_설정하기(True)
     elif 키 == "c":
         복사 = 대상.복제하기()
     elif 키 == "x":

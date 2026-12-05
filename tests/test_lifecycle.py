@@ -31,7 +31,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         runtime.broadcast("방송")
         await tick(runtime, events=[{"kind": "keydown", "key": "a"}])
         self.assertEqual(runtime.shared_variables["기록"], [])
-        self.assertFalse(runtime.object_of("고양이").활성화_상태)
+        self.assertFalse(runtime.object_of("고양이").활성화_상태_가져오기())
         runtime.actors[1].visible = False
         self.assertIs(runtime.click_target(0, 0), runtime.background)
         self.assertEqual(runtime.contacts[runtime.actors[0].id], set())
@@ -47,13 +47,13 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
             'def 비활성화됐을_때():\n    기록.append("비활성")\n', active=False,
         )
         reference = runtime.object_of("고양이")
-        await reference.활성화_설정하기(True)
+        await reference.활성화_상태_설정하기(True)
         await settle()
         self.assertEqual(runtime.shared_variables["기록"], ["시작", "활성"])
-        await reference.활성화_설정하기(True)
-        await reference.활성화_설정하기(False)
-        await reference.활성화_설정하기(False)
-        await reference.활성화_설정하기(True)
+        await reference.활성화_상태_설정하기(True)
+        await reference.활성화_상태_설정하기(False)
+        await reference.활성화_상태_설정하기(False)
+        await reference.활성화_상태_설정하기(True)
         await settle()
         self.assertEqual(runtime.shared_variables["기록"], ["시작", "활성", "비활성", "활성"])
         self.assertFalse(runtime.timers)
@@ -79,7 +79,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_cleanup_can_request_reactivation_without_deadlock(self):
         runtime = await self.prepare(
             '기록 = []\ndef 비활성화됐을_때():\n    기록.append("비활성")\n'
-            '    활성화_설정하기(True)\n'
+            '    활성화_상태_설정하기(True)\n'
             'def 활성화됐을_때():\n    기록.append("활성")\n',
         )
         await runtime.actors[0].set_active(False)
@@ -89,9 +89,9 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_clone_rebinds_commands_and_functions_without_reinitializing_globals(self):
         runtime = await self.prepare(
-            '기록 = []\n점수 = 0\ndef 시작했을_때():\n    기록.append((이름, "시작"))\n'
-            'def 활성화됐을_때():\n    기록.append((이름, "활성"))\n'
-            'def 변경():\n    위치 = (150, 90)\n    크기_정하기(2)\n    return 위치\n',
+            '기록 = []\n점수 = 0\ndef 시작했을_때():\n    기록.append((이름_가져오기(), "시작"))\n'
+            'def 활성화됐을_때():\n    기록.append((이름_가져오기(), "활성"))\n'
+            'def 변경():\n    위치_정하기((150, 90))\n    크기_정하기(2)\n    return 위치_가져오기()\n',
             active=False,
         )
         source = runtime.actors[0]
@@ -135,11 +135,11 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_broadcast_queues_repeated_signals_and_does_not_wait_for_receivers(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 방송_받았을_때(방송):\n    기록.append((이름, 방송))\n'
+            '기록 = []\ndef 방송_받았을_때(방송):\n    기록.append((이름_가져오기(), 방송))\n'
             '    기다리기(10)\n',
             background_source='def 시작했을_때():\n    방송하기("성공")\n'
                               '    방송하기("성공")\n    기록.append("보냄")\n'
-                              'def 방송_받았을_때(방송):\n    기록.append((이름, 방송))\n',
+                              'def 방송_받았을_때(방송):\n    기록.append((이름_가져오기(), 방송))\n',
             other_source='def 방송_받았을_때(방송):\n    기록.append("오류")\n',
         )
         await runtime.actors[1].set_active(False)
@@ -148,7 +148,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runtime.shared_variables["기록"][0], "보냄")
         self.assertCountEqual(runtime.shared_variables["기록"][1:],
                               [("배경", "성공"), ("고양이", "성공")] * 2)
-        runtime.request_stop(runtime.actors[0])
+        await runtime.actors[0].set_active(False)
         await settle()
         runtime.broadcast("끝")
         await settle()
@@ -178,7 +178,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         await reference.삭제하기()
         await settle()
         self.assertEqual(runtime.shared_variables["기록"], ["비활성", "삭제"])
-        self.assertFalse(reference.활성화_상태)
+        self.assertFalse(reference.활성화_상태_가져오기())
         self.assertNotIn(actor, runtime.objects)
         self.assertNotIn(actor.id, runtime.object_references)
         self.assertNotIn(actor.id, runtime.contacts)
@@ -214,7 +214,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
             'def 삭제됐을_때():\n    기록.append("삭제")\n',
         )
         actor = runtime.actors[0]
-        runtime.request_stop(actor)
+        runtime.request_stop()
         await settle()
         await actor.set_active(True)
         self.assertTrue(actor.stopped)
@@ -303,8 +303,8 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         background = runtime.object_of("배경")
         self.assertIsNone(background.복제하기())
         await background.삭제하기()
-        await background.활성화_설정하기(False)
-        self.assertTrue(background.활성화_상태)
+        await background.활성화_상태_설정하기(False)
+        self.assertTrue(background.활성화_상태_가져오기())
         self.assertIn(runtime.background, runtime.objects)
         for value in (0, 1, "True", None):
             with self.assertRaises(TypeError):

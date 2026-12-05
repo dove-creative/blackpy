@@ -68,7 +68,7 @@ test("gravity and an ordinary move advance while Python is blocked in native cod
     const background = blockOnFirstMotion(2, [
         { id: "actor-2", kind: "teleport", x: 200, y: 180 }, { id: "actor-2", kind: "stop" },
     ],);
-    await host.write('def 시작했을_때():\n    앞으로(600)\n    print("MOVE_DONE", 위치[0])\n', "", background, project);
+    await host.write("def 시작했을_때():\n    앞으로(600)\n    print(\"MOVE_DONE\", 위치_가져오기()[0])\n", "", background, project);
     const observation = observeBlocking();
     const { frames } = observation;
     try {
@@ -101,7 +101,7 @@ test("held movement survives blocked Python, releases immediately and rejects an
         '            첫번째 = False\n            기다리기(0.65)\n            앞으로(5)\n' +
         '            print("OLD_CALLBACK_FINISHED", flush=True)\n';
     const background = 'import time\ndef 시작했을_때():\n' +
-        '    while 위치_구하기("고양이")[0] <= -235:\n        기다리기(0.01)\n' +
+        "    while 위치_가져오기(\"고양이\")[0] <= -235:\n        기다리기(0.01)\n" +
         '    print("NATIVE_BLOCK_BEGIN", flush=True)\n    time.sleep(0.9)\n' +
         '    print("NATIVE_BLOCK_END", flush=True)\n';
     await host.write(cat, "", background, project);
@@ -156,7 +156,7 @@ def 키_누름_중(키들):
 
 
 def 시작했을_때():
-    while 위치_구하기("고양이")[0] <= -235:
+    while 위치_가져오기("고양이")[0] <= -235:
         기다리기(0.01)
     print("MOUSE_BLOCK_BEGIN", flush=True)
     time.sleep(0.9)

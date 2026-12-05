@@ -20,13 +20,13 @@ test("student gravity commands preserve motion and restart restores the project 
     Object.assign(project.actors[1], { physics: "물리", x: 120, y: 100 });
     await host.write([
         "def 시작했을_때():",
-        "    print('START', 중력)",
-        "    힘_작용(0, 2)",
+        "    print('START', 중력_가져오기())",
+        "    힘_작용하기(0, 2)",
         "",
         "def 키_누름(키):",
         "    if 키 == '스페이스':",
-        "        중력_설정(0.5)",
-        "        print('HALF', 중력)",
+        "        중력_설정하기(0.5)",
+        "        print('HALF', 중력_가져오기())",
     ].join("\n"), "", "", project);
     await host.run();
     await host.wait(() => host.sprite()?.x > -100 && host.sprite("자동차")?.y < 80, "zero gravity glide");
@@ -42,7 +42,7 @@ test("student gravity commands preserve motion and restart restores the project 
 });
 
 test("start-only physics stays alive, falls to the boundary and does not rotate", async () => {
-    await host.write('def 시작했을_때():\n    방향 = 37\n    힘_작용(0, 2)\n', "", "", physicsProject());
+    await host.write("def 시작했을_때():\n    바라보기(37)\n    힘_작용하기(0, 2)\n", "", "", physicsProject());
     await host.run();
     await host.wait(() => host.sprite()?.x > 30 && host.sprite()?.y < 80, "impulse and gravity");
     const halfHeight = 16 * (Math.cos(37 * Math.PI / 180) + Math.sin(37 * Math.PI / 180));
@@ -59,7 +59,7 @@ test("movement waits for the resolved wall position before the next student stat
     const project = physicsProject();
     Object.assign(project.actors[0], { x: -100, y: 0, speed: 10 });
     Object.assign(project.actors[1], { x: 100, y: 0, scale: 2 });
-    await host.write('def 시작했을_때():\n    앞으로(400)\n    print("BLOCKED", 위치[0])\n', "", "", project);
+    await host.write("def 시작했을_때():\n    앞으로(400)\n    print(\"BLOCKED\", 위치_가져오기()[0])\n", "", "", project);
     await host.run();
     await host.wait(() => host.text().includes("BLOCKED"), "blocked movement completes");
     const match = host.text().match(/^BLOCKED (\S+)$/m);
@@ -76,10 +76,10 @@ test("renaming keeps contact identity and lookup uses the new name", async () =>
     project.actors[1].x = 0;
     // The rename must precede the first contact, so it runs through a top-level assignment.
     await host.write('_ = 이름_정하기("새 고양이")\n' +
-        'def 닿았을_때(상대):\n    print("CONTACT", 닿은_객체_리스트)\n' +
+        "def 닿았을_때(상대):\n    print(\"CONTACT\", 닿은_객체_리스트_가져오기())\n" +
         'def 키_누름(키):\n    가시성_설정(False)\n',
-    'def 닿았을_때(상대):\n    print("LOOKUP", 상대, 위치_구하기("새 고양이"))\n' +
-        'def 닿는_중_종료(상대):\n    print("EXIT", 상대, 닿은_객체_리스트)\n', "", project,);
+    "def 닿았을_때(상대):\n    print(\"LOOKUP\", 상대, 위치_가져오기(\"새 고양이\"))\n" +
+        "def 닿는_중_종료(상대):\n    print(\"EXIT\", 상대, 닿은_객체_리스트_가져오기())\n", "", project,);
     await host.run();
     await host.wait(() => host.text().includes("LOOKUP"), "renamed contact");
     assert.match(host.text(), /CONTACT \['자동차'\]/);
@@ -92,7 +92,7 @@ test("renaming keeps contact identity and lookup uses the new name", async () =>
 },);
 
 test("restart discards the old physics world and rejects its commands", async () => {
-    await host.write('def 시작했을_때():\n    힘_작용(0, 2)\n', "", "", physicsProject());
+    await host.write("def 시작했을_때():\n    힘_작용하기(0, 2)\n", "", "", physicsProject());
     await host.run();
     await host.wait(() => host.sprite()?.x > 80, "first run moves");
     const oldRun = host.state.runId;

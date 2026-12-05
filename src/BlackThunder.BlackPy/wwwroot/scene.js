@@ -368,6 +368,47 @@
         ellipse(context, -16, -19, 8, 5, "#ffffff65");
     }
 
+    const effectCache = new Map();
+
+    function effectImage(sprite, image) {
+        const key = JSON.stringify([sprite.image, sprite.kind, sprite.tint, sprite.hue]);
+        const cached = effectCache.get(key);
+        if (cached && cached.source === image) return cached;
+        const raster = rasterizeAsset(image ? { kind: "image" } : { kind: "sprite", name: sprite.kind }, image);
+        const layer = document.createElement("canvas");
+        layer.width = raster.width;
+        layer.height = raster.height;
+        const pixels = layer.getContext("2d");
+        const data = pixels.createImageData(layer.width, layer.height);
+        data.data.set(raster.rgba);
+        const tint = sprite.tint || "#FFFFFF";
+        const factors = [1, 3, 5].map(index => parseInt(tint.slice(index, index + 2), 16) / 255);
+        for (let i = 0; i < data.data.length; i += 4) {
+            const rgb = transformColor(data.data[i], data.data[i + 1], data.data[i + 2], factors, sprite.hue || 0);
+            data.data[i] = rgb[0];
+            data.data[i + 1] = rgb[1];
+            data.data[i + 2] = rgb[2];
+        }
+        pixels.putImageData(data, 0, 0);
+        const result = { layer, raster, source: image };
+        if (effectCache.size >= 32) effectCache.clear();
+        effectCache.set(key, result);
+        return result;
+    }
+
+    function transformColor(red, green, blue, tint, angle) {
+        const r = red * tint[0], g = green * tint[1], b = blue * tint[2];
+        const maximum = Math.max(r, g, b), minimum = Math.min(r, g, b);
+        const delta = maximum - minimum;
+        if (delta === 0) return [r, g, b].map(Math.round);
+        let hue = maximum === r ? (g - b) / delta : maximum === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+        hue = ((hue + angle / 60) % 6 + 6) % 6;
+        const x = delta * (1 - Math.abs(hue % 2 - 1));
+        const channels = hue < 1 ? [delta, x, 0] : hue < 2 ? [x, delta, 0] : hue < 3 ? [0, delta, x]
+            : hue < 4 ? [0, x, delta] : hue < 5 ? [x, 0, delta] : [delta, 0, x];
+        return channels.map(value => Math.round(value + minimum));
+    }
+
     function drawSprite(context, sprite, image = null, showLabels = true) {
         if (sprite.active === false || !sprite.visible) return;
         const painters = {
@@ -387,7 +428,12 @@
             sprite.height / 100 * (sprite.flipVertical ? -1 : 1),);
         context.lineJoin = "round";
         context.lineCap = "round";
-        if (image) {
+        context.globalAlpha = sprite.opacity ?? 1;
+        if ((sprite.tint && sprite.tint.toUpperCase() !== "#FFFFFF") || sprite.hue) {
+            const { layer, raster } = effectImage(sprite, image);
+            context.drawImage(layer, raster.minX * 100, raster.minY * 100,
+                (raster.maxX - raster.minX) * 100, (raster.maxY - raster.minY) * 100);
+        } else if (image) {
             // A project image fills the same box as the built-in drawing of its kind.
             context.drawImage(image, -50, -50, 100, 100);
         } else {
@@ -512,5 +558,5 @@
         };
     }
 
-    window.BlackPySceneRenderer = Object.freeze({ draw, rasterizeAsset });
+    window.BlackPySceneRenderer = Object.freeze({ draw, rasterizeAsset, transformColor });
 })();

@@ -8,6 +8,28 @@ namespace BlackThunder.BlackPy.Tests
     public class ColorContactTests
     {
         [Test]
+        public void TintHueOpacityAndStampEffectsParticipateInColorQueries()
+        {
+            var engine = new ColorContactController();
+            engine.Register(Solid("background:plain", 0, 0, 255));
+            engine.Register(Solid("sprite:cat", 255, 255, 255));
+            var subject = Subject();
+            var overlay = Subject("overlay");
+            overlay.Tint = "#FF0000";
+            overlay.Hue = 120;
+            overlay.Opacity = 0.5;
+            var scene = Scene(subject, overlay);
+            Assert.That(engine.Query(scene, "subject"), Is.EqualTo(new[] { "#008080" }));
+            scene.Sprites = new[] { subject };
+            scene.Stamps = new[] { overlay };
+            Assert.That(engine.Query(scene, "subject"), Is.EqualTo(new[] { "#008080" }));
+            overlay.Opacity = 0;
+            Assert.That(engine.Query(scene, "subject"), Is.EqualTo(new[] { "#0000FF" }));
+            subject.Opacity = 0;
+            Assert.That(engine.Query(scene, "subject"), Is.Empty);
+        }
+
+        [Test]
         public void QueryUsesPicturesAndExcludesTheSubjectAndInterfaceDecorations()
         {
             var engine = new ColorContactController();

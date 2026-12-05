@@ -91,15 +91,13 @@ class ObjectReference:
     def __init__(self, obj):
         self._object = obj
 
-    @property
-    def 활성화_상태(self):
+    def 활성화_상태_가져오기(self):
         return self._object.active
 
-    @property
-    def 게임_중(self):
+    def 실행_여부_가져오기(self):
         return self._object.game_running
 
-    async def 활성화_설정하기(self, value):
+    async def 활성화_상태_설정하기(self, value):
         await self._object.set_active(value)
 
     def 복제하기(self):
@@ -340,6 +338,7 @@ class ProjectRuntime:
         obj.costume_index, obj.kind, obj.image = source.costume_index, source.kind, source.image
         obj._mirrored = source._mirrored
         obj._drawing_heading_offset = source._drawing_heading_offset
+        obj._color, obj._opacity, obj._hue = source._color, source._opacity, source._hue
         obj._physics_commands.clear()
         obj._physics_baseline = obj.physics_snapshot()
         namespace = ScriptNamespace(self.shared_variables, dict(source.namespace))
@@ -508,12 +507,11 @@ class ProjectRuntime:
         self.stop_deadlines.pop(obj.id, None)
         self.pending_stops[:] = [target for target in self.pending_stops if target is not obj]
 
-    def request_stop(self, obj=None):
+    def request_stop(self):
         if not self.initialized:
             raise RuntimeError("멈추기는 시작 또는 이벤트 함수 안에서 사용해 주세요.")
         current = asyncio.current_task()
-        targets = self.objects if obj is None else [obj]
-        for target in targets:
+        for target in self.objects:
             if target.stopped or target.deleted or target.deleting:
                 continue
             target.stopped = True

@@ -55,9 +55,9 @@ class SharedVariableTests(unittest.IsolatedAsyncioTestCase):
     async def test_functions_imports_and_actor_commands_stay_local(self):
         runtime = await self.prepare(
             'import math\ndef 값():\n    return math.floor(2.5)\n'
-            'def 시작했을_때():\n    말하기(값(), 시간=None)\n    위치 = (10, 20)\n',
+            'def 시작했을_때():\n    말하기(값(), 시간=None)\n    위치_정하기((10, 20))\n',
             other_source='def 값():\n    return 9\n'
-            'def 시작했을_때():\n    말하기(값(), 시간=None)\n    위치 = (30, 40)\n',
+            'def 시작했을_때():\n    말하기(값(), 시간=None)\n    위치_정하기((30, 40))\n',
         )
         for actor in runtime.actors:
             await actor.handlers["시작했을_때"]()

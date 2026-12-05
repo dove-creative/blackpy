@@ -1,4 +1,4 @@
-"""프레임 지연의 누적과 긴 정지 뒤의 과도한 갱신을 가상 시계로 검증합니다."""
+"""프레임 지연의 누적과 긴 정지하기 뒤의 과도한 갱신을 가상 시계로 검증합니다."""
 
 import asyncio
 from types import SimpleNamespace

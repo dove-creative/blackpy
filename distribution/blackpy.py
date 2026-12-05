@@ -19,13 +19,6 @@ STYLES = {
     "paddle": (140, 24, "#479cb3"), "rocket": (90, 64, "#e5846c"),
     "flag": (50, 80, "#76bc73"), "planet": (90, 90, "#6aa7d5"),
 }
-STATE_NAMES = {
-    "이름": "name", "위치": "position", "방향": "heading",
-    "속도": "speed", "크기": "scale", "가시성": "visible",
-    "배경": "background", "물리": "physics", "무게": "mass", "중력": "gravity",
-    "닿은_객체_리스트": "touching_names",
-    "활성화_상태": "active", "게임_중": "game_running",
-}
 PHYSICS_MODES = {"없음", "충돌만", "물리"}
 WALL_NAMES = {
     "left-wall": "왼쪽_벽", "right-wall": "오른쪽_벽",
@@ -106,6 +99,9 @@ class ScriptObject:
         self._speed = 1.0
         self._scale = 1.0
         self._visible = True
+        self._color = "#FFFFFF"
+        self._opacity = 1.0
+        self._hue = 0.0
         self._mirrored = False
         self._drawing_heading_offset = 0.0
         self._physics = "충돌만"
@@ -142,7 +138,7 @@ class ScriptObject:
 
     @active.setter
     def active(self, value):
-        raise ValueError("활성화 상태는 활성화_설정하기(True 또는 False)로 바꿔 주세요.")
+        raise ValueError("활성화 상태는 활성화_상태_설정하기(True 또는 False)로 바꿔 주세요.")
 
     @property
     def available(self):
@@ -178,6 +174,77 @@ class ScriptObject:
             return
 
         self.runtime.rename(self, value)
+
+    def get_name(self):
+        return self.name
+
+    def get_position(self, target=None):
+        return self.position if target is None else self.runtime.position_of(target)
+
+    def get_heading(self, target=None):
+        return self.heading if target is None else self.runtime.heading_of(target)
+
+    def get_speed(self):
+        return self.speed
+
+    def get_scale(self):
+        return self.scale
+
+    def get_visible(self):
+        return self.visible
+
+    def get_physics(self):
+        return self.physics
+
+    def get_mass(self):
+        return self.mass
+
+    def get_gravity(self):
+        return self.gravity
+
+    def get_active(self):
+        return self.active
+
+    def get_running(self):
+        return self.game_running
+
+    def get_background(self):
+        return self.background
+
+    def get_color(self):
+        self.require_actor()
+        return self._color
+
+    def get_opacity(self):
+        self.require_actor()
+        return self._opacity
+
+    def get_hue(self):
+        self.require_actor()
+        return self._hue
+
+    def set_color(self, value):
+        if self.is_background:
+            return
+        if (not isinstance(value, str) or len(value) != 7 or value[0] != "#"
+                or any(character not in "0123456789abcdefABCDEF" for character in value[1:])):
+            raise ValueError("색은 #으로 시작하는 여섯 자리 색상 코드로 적어 주세요.")
+        self._color = value.upper()
+
+    def set_opacity(self, value):
+        if not self.is_background:
+            self._opacity = number(value, "불투명도", 0, 1)
+
+    def set_hue(self, value):
+        if not self.is_background:
+            self._hue = number(value, "색조", -1000000, 1000000) % 360
+
+    def set_background(self, value):
+        self.background = value
+
+    def set_speed(self, value):
+        if not self.is_background:
+            self.speed = value
 
     @property
     def position(self):
@@ -586,10 +653,7 @@ class ScriptObject:
     def clear_stamps(self):
         self.runtime.stamps.clear()
 
-    def stop_script(self):
-        self.runtime.request_stop(self)
-
-    def stop_all(self):
+    def stop_project(self):
         self.runtime.request_stop()
 
     def say(self, *messages, 시간=UNSET):
@@ -637,25 +701,34 @@ class ScriptObject:
             "오른쪽으로돌기": self.right, "좌표로": self.goto,
             "위치_정하기": self.set_position, "위치로_가기": self.move_to,
             "바라보기": self.look, "속도_변경": self.change_speed,
-            "크기_바꾸기": self.change_scale, "크기_정하기": self.set_scale,
+            "크기_키우기": self.change_scale, "크기_정하기": self.set_scale,
             "가시성_설정": self.set_visible, "말하기": self.say,
-            "기다리기": self.runtime.wait, "객체_구하기": self.runtime.object_of,
+            "기다리기": self.runtime.wait, "객체_가져오기": self.runtime.object_of,
             "랜덤": random_integer, "각도로": vector_angle,
             "누른_키들_가져오기": self.runtime.pressed_keys,
             "닿은_객체_리스트_가져오기": self.get_touching_objects,
             "닿은_색_리스트_가져오기": self.get_touching_colors,
-            "위치_구하기": self.runtime.position_of,
-            "방향_구하기": self.runtime.heading_of,
-            "물리_설정": self.set_physics, "무게_설정": self.set_mass, "중력_설정": self.set_gravity,
-            "힘_작용": self.impulse, "정지": self.stop,
+            "이름_가져오기": self.get_name,
+            "위치_가져오기": self.get_position, "방향_가져오기": self.get_heading,
+            "속도_가져오기": self.get_speed, "속도_정하기": self.set_speed,
+            "크기_가져오기": self.get_scale, "가시성_가져오기": self.get_visible,
+            "색_가져오기": self.get_color, "색_정하기": self.set_color,
+            "불투명도_가져오기": self.get_opacity, "불투명도_정하기": self.set_opacity,
+            "색조_가져오기": self.get_hue, "색조_정하기": self.set_hue,
+            "물리_설정_가져오기": self.get_physics,
+            "무게_가져오기": self.get_mass, "중력_가져오기": self.get_gravity,
+            "활성화_상태_가져오기": self.get_active, "실행_여부_가져오기": self.get_running,
+            "배경_가져오기": self.get_background, "배경_정하기": self.set_background,
+            "물리_설정": self.set_physics, "무게_정하기": self.set_mass, "중력_설정하기": self.set_gravity,
+            "힘_작용하기": self.impulse, "정지하기": self.stop,
             "이름_정하기": self.set_name,
             "왼쪽_돌기": self.left, "오른쪽_돌기": self.right,
             "뒤집기": self.flip,
             "다음_모양으로": self.next_costume, "모양_바꾸기": self.set_costume,
             "도장_찍기": self.stamp, "모든_도장_지우기": self.clear_stamps,
-            "멈추기": self.stop_script, "모두_멈추기": self.stop_all,
+            "멈추기": self.stop_project,
             "방송하기": self.runtime.broadcast,
-            "활성화_설정하기": self.set_active, "복제하기": self.clone,
+            "활성화_상태_설정하기": self.set_active, "복제하기": self.clone,
             "삭제하기": self.delete,
         }
 
@@ -666,6 +739,7 @@ class ScriptObject:
             "x": self._position[0], "y": self._position[1],
             "width": width, "height": height, "heading": self._heading,
             "color": STYLES[self.kind][2], "visible": self._visible, "active": self._active,
+            "tint": self._color, "opacity": self._opacity, "hue": self._hue,
             # The renderer flips in the rotated sprite frame.
             "flipHorizontal": False, "flipVertical": self._mirrored,
             "drawingHeadingOffset": self._drawing_heading_offset,

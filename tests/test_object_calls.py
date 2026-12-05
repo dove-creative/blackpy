@@ -17,11 +17,11 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
     async def test_target_state_arguments_return_values_and_call_order(self):
         runtime = await self.prepare(
             'def 계산(값, *, 배율=2):\n'
-            '    위치 = (값, 30)\n    기다리기(0.2)\n'
+            '    위치_정하기((값, 30))\n    기다리기(0.2)\n'
             '    가시성_설정(False)\n    return 값 * 배율\n',
             '결과 = []\ndef 시작했을_때():\n'
             '    결과.append("시작")\n'
-            '    결과.append(객체_구하기("고양이").계산(7, 배율=3))\n'
+            '    결과.append(객체_가져오기("고양이").계산(7, 배율=3))\n'
             '    결과.append("끝")\n',
         )
         runtime.start()
@@ -34,7 +34,7 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(runtime.error)
 
     async def test_saved_reference_survives_rename_and_hidden_state(self):
-        runtime = await self.prepare('def 값():\n    return 이름\n')
+        runtime = await self.prepare('def 값():\n    return 이름_가져오기()\n')
         reference = runtime.object_of("고양이")
         runtime.rename(runtime.actors[0], "블록")
         runtime.actors[0].visible = False
@@ -46,7 +46,7 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
     async def test_lookup_can_be_saved_before_target_initialization(self):
         runtime = await self.prepare(
             'def 값():\n    return 42\n',
-            '대상 = 객체_구하기("고양이")\n'
+            '대상 = 객체_가져오기("고양이")\n'
             'def 시작했을_때():\n    global 결과\n    결과 = 대상.값()\n',
         )
         runtime.start()
@@ -55,12 +55,12 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_nested_calls_use_each_file_and_can_call_background(self):
         runtime = await self.prepare(
-            'def 값():\n    return 이름\n'
+            'def 값():\n    return 이름_가져오기()\n'
             'def 시작했을_때():\n    global 결과\n'
-            '    결과 = 객체_구하기("자동차").값()\n',
-            'def 값():\n    return 이름\n',
-            'def 값():\n    return (이름, 객체_구하기("배경").값(), '
-            '객체_구하기("고양이").값())\n',
+            '    결과 = 객체_가져오기("자동차").값()\n',
+            'def 값():\n    return 이름_가져오기()\n',
+            'def 값():\n    return (이름_가져오기(), 객체_가져오기("배경").값(), '
+            '객체_가져오기("고양이").값())\n',
         )
         runtime.start()
         for _ in range(3):
@@ -70,7 +70,7 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
     async def test_held_caller_uses_ordinary_target_motion_and_restores_context(self):
         runtime = await self.prepare(
             'def 키_누름_중(키들):\n'
-            '    객체_구하기("자동차").이동()\n    앞으로(0.5)\n',
+            '    객체_가져오기("자동차").이동()\n    앞으로(0.5)\n',
             other_source='def 이동():\n    앞으로(20)\n',
         )
         await tick(runtime, 0.01, [{"kind": "keydown", "key": "a"}])
@@ -88,8 +88,8 @@ class ObjectCallTests(unittest.IsolatedAsyncioTestCase):
             '    기록.append(값)\n    기다리기(0.2)\n'
             'def 키_누름(키):\n    기록.append("키")\n',
             'def 시작했을_때():\n'
-            '    객체_구하기("고양이").받기(1)\n'
-            '    객체_구하기("고양이").받기(1)\n',
+            '    객체_가져오기("고양이").받기(1)\n'
+            '    객체_가져오기("고양이").받기(1)\n',
         )
         runtime.start()
         await settle()

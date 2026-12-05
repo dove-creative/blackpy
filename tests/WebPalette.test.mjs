@@ -20,20 +20,20 @@ test("one common palette exposes all commands and marks actor-only cards", () =>
     assert.ok(codes.includes("def 키_누름_끝(누른_키):\n    pass"));
     assert.ok(codes.includes('방송하기("성공")'));
     assert.ok(codes.includes("def 방송_받았을_때(방송):\n    pass"));
-    const lookup = availableCards("sensing").find(card => card.title === "객체 구하기");
-    assert.equal(lookup.rows[0].code, '객체_구하기("고양이")');
+    const lookup = availableCards("sensing").find(card => card.title === "객체 가져오기");
+    assert.equal(lookup.rows[0].code, '객체_가져오기("고양이")');
     assert.equal(lookup.rows[0].kind, "value");
     assert.match(lookup.note, /깨지기/);
     assert.ok(codes.includes("def 닿는_중_종료(상대):\n    pass"));
-    assert.ok(["위치", "위치_정하기((0, 0))", "위치로_가기((100, 0))",
-        "방향", "속도", "크기", "가시성", "속도_변경(1)", "가시성_설정(True)",
-        "크기_정하기(1)", "크기_바꾸기(2)",].every(code => codes.includes(code)),);
+    assert.ok(["위치_가져오기()", "위치_정하기((0, 0))", "위치로_가기((100, 0))",
+        "방향_가져오기()", "속도_가져오기()", "크기_가져오기()", "가시성_가져오기()", "속도_변경(1)", "가시성_설정(True)",
+        "크기_정하기(1)", "크기_키우기(0.1)",].every(code => codes.includes(code)),);
     assert.ok(codes.every(code => !/^(위치|방향|속도|크기|가시성|배경|물리|무게|중력)\s*=/.test(code)));
     assert.equal(new Set(codes).size, codes.length - 3);
-    for (const code of ["앞으로(100)", '이름_정하기("새이름")', "정지()", "가시성_설정(True)"]) {
+    for (const code of ["앞으로(10)", "정지하기()", "가시성_설정(True)"]) {
         assert.equal(cards.find(card => card.rows.some(row => row.code === code)).actor, true);
     }
-    for (const code of ["이름", "기다리기(1)", '말하기("안녕!")', '위치_구하기("고양이")']) {
+    for (const code of ["이름_가져오기()", "기다리기(1)", '말하기("안녕!")', '위치_가져오기("고양이")']) {
         assert.ok(!cards.find(card => card.rows.some(row => row.code === code)).actor);
     }
 },);
@@ -55,13 +55,13 @@ test("physics contains modes and forces while sensing contains contact events", 
     assert.deepEqual(categories.map(category => category.label), ["이벤트", "움직임", "물리", "형태", "계산", "주변", "변수", "객체"]);
     const physics = availableCards("physics").flatMap(card => card.rows);
     assert.deepEqual(physics.slice(0, 2).map(row => [row.code, row.kind]), [
-        ["물리", "value"], ['물리_설정("물리")', "command"],
+        ["물리_설정_가져오기()", "value"], ['물리_설정("물리")', "command"],
     ],);
-    assert.ok(["무게", "무게_설정(10)", "힘_작용(90, 10)", "정지()"]
+    assert.ok(["무게_가져오기()", "무게_정하기(10)", "힘_작용하기(90, 10)", "정지하기()"]
         .every(code => physics.some(row => row.code === code)),);
-    const gravityIndex = physics.findIndex(row => row.code === "정지()") + 1;
+    const gravityIndex = physics.findIndex(row => row.code === "정지하기()") + 1;
     assert.deepEqual(physics.slice(gravityIndex).map(row => [row.code, row.kind]), [
-        ["중력", "value"], ["중력_설정(1)", "command"],
+        ["중력_가져오기()", "value"], ["중력_설정하기(1)", "command"],
     ],);
     assert.equal(physics.filter(row => row.kind === "event").length, 0);
     assert.ok(physics.every(row => row.code !== "닿은_객체_리스트"));
@@ -73,7 +73,7 @@ test("physics contains modes and forces while sensing contains contact events", 
         ["def 닿는_중(상대_리스트):\n    pass", "event"], ["def 닿는_중_종료(상대):\n    pass", "event"],
     ]);
     const motion = availableCards("motion").flatMap(card => card.rows.map(row => row.code));
-    assert.ok(["왼쪽_돌기(90)", "오른쪽_돌기(90)", "바라보기(0)", "바라보기(10, 0)"].every(code => motion.includes(code)));
+    assert.ok(["왼쪽_돌기(10)", "오른쪽_돌기(10)", "바라보기(0)", "바라보기(10, 0)"].every(code => motion.includes(code)));
     assert.equal(motion.at(-1), "기다리기(1)");
     assert.ok(availableCards("events").every(card => !card.rows.some(row => row.code === "기다리기(1)")));
 },);
@@ -92,7 +92,7 @@ test("object palette repeats the same lifecycle handlers and exposes activation,
     assert.deepEqual(objects.map(card => card.title), ["활성화", "복제와 삭제"]);
     assert.ok(objects.every(card => card.actor));
     assert.deepEqual(objects[0].rows.slice(0, 2).map(row => [row.code, row.kind]), [
-        ["활성화_상태", "value"], ["활성화_설정하기(True)", "command"],
+        ["활성화_상태_가져오기()", "value"], ["활성화_상태_설정하기(True)", "command"],
     ]);
     assert.deepEqual(objects[1].rows.slice(0, 2).map(row => row.code), ["복제하기()", "삭제하기()"]);
     const objectHandlers = objects.flatMap(card => card.rows).filter(row => row.kind === "event");
@@ -107,14 +107,14 @@ test("object palette repeats the same lifecycle handlers and exposes activation,
 test("stop group shows the running state before commands and copies it as a value", async () => {
     const stop = availableCards("events").find(card => card.title === "멈추기");
     assert.deepEqual(stop.rows.map(row => [row.code, row.kind]), [
-        ["게임_중", "value"], ["멈추기()", "command"], ["모두_멈추기()", "command"],
+        ["실행_여부_가져오기()", "value"], ["멈추기()", "command"],
         ["def 멈췄을_때():\n    pass", "event"],
     ]);
     assert.ok(!stop.actor);
     let copied;
     await copyCode(stop.rows[0].code, { async writeText(value) { copied = value; } });
-    assert.equal(copied, "게임_중");
-    assert.equal(allCards().flatMap(card => card.rows).filter(row => row.code === "게임_중").length, 1);
+    assert.equal(copied, "실행_여부_가져오기()");
+    assert.equal(allCards().flatMap(card => card.rows).filter(row => row.code === "실행_여부_가져오기()").length, 1);
 });
 
 test("every copyable row is valid Python including complete event bodies", () => {
@@ -129,21 +129,19 @@ test("every copyable row is valid Python including complete event bodies", () =>
 
 test("flip is an actor command immediately after right turn and copies the horizontal example", async () => {
     const motion = availableCards("motion");
-    const index = motion.findIndex(card => card.title === "오른쪽으로 돌기");
-    const flip = motion[index + 1];
-    assert.equal(flip.title, "뒤집기");
+    const flip = motion.find(card => card.title === "방향");
     assert.equal(flip.actor, true);
     let copied;
-    await copyCode(flip.rows[0].code, { async writeText(value) { copied = value; } });
+    await copyCode(flip.rows[3].code, { async writeText(value) { copied = value; } });
     assert.equal(copied, '뒤집기("가로")');
-    await copyCode(flip.rows[1].code, { async writeText(value) { copied = value; } });
+    await copyCode(flip.rows[4].code, { async writeText(value) { copied = value; } });
     assert.equal(copied, '뒤집기("가로", 옵션="모양만")');
 },);
 
 test("lookup snippets use a real project name and safely quote unusual names", () => {
     const cards = availableCards("sensing", '고양이 "하나"');
-    const code = cards.find(card => card.title === "위치 구하기").rows[0].code;
-    assert.equal(code, '위치_구하기("고양이 \\"하나\\"")');
+    const code = cards.find(card => card.title === "위치 가져오기").rows[0].code;
+    assert.equal(code, '위치_가져오기("고양이 \\"하나\\"")');
 },);
 
 test("copy operation resolves only after the clipboard accepts the exact source", async () => {

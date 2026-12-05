@@ -31,7 +31,7 @@ class FeatureTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_mouse_uses_stage_coordinates_and_preserves_last_position_on_release_reset(self):
         runtime = await self.prepare()
-        query = runtime.background.namespace["위치_구하기"]
+        query = runtime.background.namespace["위치_가져오기"]
         self.assertEqual(query("마우스"), (0, 0))
         await tick(runtime, events=[{"kind": "pointermove", "x": 125.5, "y": -93}])
         self.assertEqual(query("마우스"), (125.5, -93))
@@ -131,7 +131,7 @@ class FeatureTests(unittest.IsolatedAsyncioTestCase):
             await runtime.initialize()
         self.assertEqual(result.exception.lineno, 2)
 
-    async def test_local_stop_ends_all_events_of_one_object_only(self):
+    async def test_stop_ends_events_of_every_object(self):
         runtime = await self.prepare(
             '기록 = []\ndef 시작했을_때():\n    앞으로(1000)\n    기록.append("이동 끝")\n'
             'def 키_누름(키):\n    멈추기()\n    기록.append("잘못된 계속")\n'
@@ -146,16 +146,17 @@ class FeatureTests(unittest.IsolatedAsyncioTestCase):
         await tick(runtime, 1, [{"kind": "keyup", "key": "a"}, {"kind": "keydown", "key": "a"}])
         self.assertEqual(runtime.actors[0].position, position)
         self.assertEqual(runtime.shared_variables["기록"].count("고양이 멈춤"), 1)
-        self.assertEqual(runtime.shared_variables["기록"].count("자동차 키"), 2)
+        self.assertLessEqual(runtime.shared_variables["기록"].count("자동차 키"), 1)
+        self.assertTrue(all(obj.stopped for obj in runtime.objects))
         self.assertNotIn("잘못된 계속", runtime.shared_variables["기록"])
         self.assertNotIn("이동 끝", runtime.shared_variables["기록"])
-        self.assertTrue(runtime.persistent)
+        self.assertFalse(runtime.persistent)
 
     async def test_global_stop_runs_cleanup_once_and_cannot_restart_motion(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 시작했을_때():\n    위치 = (20, 30)\n    모두_멈추기()\n    기록.append("오류")\n'
-            'def 멈췄을_때():\n    기록.append("고양이")\n    멈추기()\n    모두_멈추기()\n'
-            '    위치 = (500, 500)\n    앞으로(100)\n    말하기("완료", 시간=None)\n',
+            '기록 = []\ndef 시작했을_때():\n    위치_정하기((20, 30))\n    멈추기()\n    기록.append("오류")\n'
+            'def 멈췄을_때():\n    기록.append("고양이")\n    멈추기()\n    멈추기()\n'
+            '    위치_정하기((500, 500))\n    앞으로(100)\n    말하기("완료", 시간=None)\n',
             other_source='def 멈췄을_때():\n    기록.append("자동차")\n',
             background_source='def 멈췄을_때():\n    기록.append("배경")\n',
         )
@@ -171,22 +172,22 @@ class FeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("teleport", kinds)
         self.assertEqual(kinds[-1], "halt")
 
-    async def test_stopping_called_object_preserves_the_callers_execution(self):
+    async def test_stop_in_called_object_also_cancels_the_caller(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 시작했을_때():\n    객체_구하기("자동차").끝내기()\n    기록.append("계속")\n',
+            '기록 = []\ndef 시작했을_때():\n    객체_가져오기("자동차").끝내기()\n    기록.append("계속")\n',
             other_source='def 끝내기():\n    멈추기()\n    기록.append("오류")\n'
                          'def 멈췄을_때():\n    기록.append("종료")\n',
         )
         runtime.start()
         await settle()
         await settle()
-        self.assertCountEqual(runtime.shared_variables["기록"], ["종료", "계속"])
-        self.assertFalse(runtime.actors[0].stopped)
+        self.assertCountEqual(runtime.shared_variables["기록"], ["종료"])
+        self.assertTrue(runtime.actors[0].stopped)
         self.assertTrue(runtime.actors[1].stopped)
 
-    async def test_stopping_caller_keeps_target_action_running(self):
+    async def test_stopping_caller_also_cancels_target_action(self):
         runtime = await self.prepare(
-            '기록 = []\ndef 시작했을_때():\n    객체_구하기("자동차").행동()\n    기록.append("오류")\n'
+            '기록 = []\ndef 시작했을_때():\n    객체_가져오기("자동차").행동()\n    기록.append("오류")\n'
             'def 키_누름(키):\n    멈추기()\n',
             other_source='def 행동():\n    기다리기(1)\n    기록.append("자동차 완료")\n',
         )
@@ -194,9 +195,9 @@ class FeatureTests(unittest.IsolatedAsyncioTestCase):
         await settle()
         await tick(runtime, 0.1, [{"kind": "keydown", "key": "a"}])
         self.assertTrue(runtime.actors[0].stopped)
-        self.assertFalse(runtime.actors[1].stopped)
+        self.assertTrue(runtime.actors[1].stopped)
         await tick(runtime, 1)
-        self.assertEqual(runtime.shared_variables["기록"], ["자동차 완료"])
+        self.assertEqual(runtime.shared_variables["기록"], [])
 
     async def test_stop_cleanup_has_a_slot_when_normal_call_limit_is_full(self):
         runtime = await self.prepare(
@@ -236,7 +237,7 @@ class FeatureTests(unittest.IsolatedAsyncioTestCase):
     async def test_remote_cleanup_waits_until_the_server_acknowledges_halt(self):
         from test_simulation_bridge import reply
 
-        runtime = await self.prepare('기록 = []\ndef 시작했을_때():\n    모두_멈추기()\n'
+        runtime = await self.prepare('기록 = []\ndef 시작했을_때():\n    멈추기()\n'
                                     'def 멈췄을_때():\n    기록.append("정리")\n')
 
         async def exchange(scene, actors, commands, ready, completed, contact_ack):

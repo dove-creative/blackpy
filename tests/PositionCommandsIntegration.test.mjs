@@ -25,9 +25,9 @@ test("position setting accepts both coordinate forms immediately and keeps direc
 
 def 시작했을_때():
     위치_정하기((-270, 135))
-    print("TUPLE", json.dumps([위치, 방향]))
+    print("TUPLE", json.dumps([위치_가져오기(), 방향_가져오기()]))
     위치_정하기(280, -145)
-    print("COORDINATES", json.dumps([위치, 방향]))
+    print("COORDINATES", json.dumps([위치_가져오기(), 방향_가져오기()]))
 `, "", "", project);
         await host.run();
         assert.equal((await host.done(3000)).status, "completed", host.text());
@@ -53,14 +53,14 @@ test("target moves use speed, keep direction and finish before following stateme
 def 시작했을_때():
     print("CAT_STARTED")
     위치로_가기((200, -100))
-    print("CAT_FINISHED", json.dumps([위치, 방향]))
+    print("CAT_FINISHED", json.dumps([위치_가져오기(), 방향_가져오기()]))
 `, `import json
 
 
 def 시작했을_때():
     print("CAR_STARTED")
     위치로_가기(200, 100)
-    print("CAR_FINISHED", json.dumps([위치, 방향]))
+    print("CAR_FINISHED", json.dumps([위치_가져오기(), 방향_가져오기()]))
 `, "", project);
         await host.run();
         await host.wait(() => host.sprite()?.x > -190 && host.sprite("자동차")?.x > -180, "both target moves begin");
@@ -87,7 +87,7 @@ def 시작했을_때():
     } finally { await host.close(); }
 });
 
-test("target motion cancels on stop and finishes its travel time when blocked by a wall", async () => {
+test("target motion cancels on deactivation while another actor finishes its blocked travel", async () => {
     const host = await new TestHost().open();
     try {
         const project = defaultProject();
@@ -102,10 +102,10 @@ test("target motion cancels on stop and finishes its travel time when blocked by
 
 def 키_누름(키):
     if 키 == "q":
-        멈추기()
+        활성화_상태_설정하기(False)
 
 
-def 멈췄을_때():
+def 비활성화됐을_때():
     print("CAT_STOPPED")
 `, `import json
 import time
@@ -114,13 +114,13 @@ import time
 def 시작했을_때():
     시작_시각 = time.perf_counter()
     위치로_가기(600, 100)
-    print("BLOCKED_FINISHED", json.dumps([위치, 방향, time.perf_counter() - 시작_시각]))
+    print("BLOCKED_FINISHED", json.dumps([위치_가져오기(), 방향_가져오기(), time.perf_counter() - 시작_시각]))
     멈추기()
 
 
 def 닿았을_때(상대):
     if 상대 == "오른쪽_벽":
-        print("CAR_WALL_ENTER", json.dumps(위치))
+        print("CAR_WALL_ENTER", json.dumps(위치_가져오기()))
 `, "", project);
         await host.run();
         await host.wait(() => host.sprite()?.x > -180, "cancellable target move begins");

@@ -46,8 +46,8 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_file_states_are_isolated_and_globals_are_shared(self):
         runtime = await self.prepare(
-            '점수 = 1\ndef 시작했을_때():\n    위치 = (20, 30)\n    크기 += 1\n    속도 *= 2\n',
-            other_source='점수 = 9\ndef 시작했을_때():\n    위치 = (300, 40)\n',
+            '점수 = 1\ndef 시작했을_때():\n    위치_정하기((20, 30))\n    크기_정하기(크기_가져오기() + (1))\n    속도_정하기(속도_가져오기() * (2))\n',
+            other_source='점수 = 9\ndef 시작했을_때():\n    위치_정하기((300, 40))\n',
         )
         runtime.start()
         await settle()
@@ -238,37 +238,39 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(student[-1].lineno, 3)
         self.assertIn("1 / 0", linecache.getline(student[-1].filename, 3))
 
-    async def test_reserved_parameter_and_readonly_name_have_clear_errors(self):
-        runtime = make_runtime('def 시작했을_때(위치):\n    pass\n')
-        with self.assertRaisesRegex(SyntaxError, "함수 입력값"):
-            await runtime.initialize()
-        runtime = await self.prepare('def 시작했을_때():\n    이름 = "다른 이름"\n')
+    async def test_former_state_names_are_normal_parameters_and_variables(self):
+        runtime = await self.prepare(
+            '기록 = []\ndef 위치(크기):\n    return 크기 + 1\n'
+            'def 시작했을_때():\n    이름 = "일반 변수"\n    기록.append((위치(2), 이름))\n',
+        )
         runtime.start()
         await settle()
-        self.assertIsInstance(runtime.error, ValueError)
+        self.assertIsNone(runtime.error)
+        self.assertEqual(runtime.shared_variables["기록"], [(3, "일반 변수")])
+        self.assertEqual(runtime.actors[0].name, "고양이")
 
-    async def test_annotated_state_assignment_and_unpacking(self):
+    async def test_annotated_assignment_unpacking_and_global_do_not_set_actor_state(self):
         runtime = await self.prepare(
-            'def 시작했을_때():\n    위치: tuple = (10, 20)\n'
+            '방향 = 5\ndef 시작했을_때():\n    위치: tuple = (10, 20)\n'
             '    크기, 속도 = (2, 3)\n    global 방향\n    방향 = 90\n',
         )
         runtime.start()
         await settle()
         self.assertIsNone(runtime.error)
         actor = runtime.actors[0]
-        self.assertEqual((actor.position, actor.scale, actor.speed, actor.heading),
-                         ((10, 20), 2, 3, 90),)
+        self.assertEqual((actor.position, actor.scale, actor.speed, actor.heading), ((0, 0), 1, 1, 0))
+        self.assertEqual(runtime.shared_variables["방향"], 90)
 
-    async def test_ambiguous_reserved_bindings_are_rejected(self):
-        for source in (
-            '값 = lambda 위치: 위치\n',
-            'def 시작했을_때():\n    if (속도 := 2):\n        pass\n',
-            'def 시작했을_때():\n    try:\n        1 / 0\n    except Exception as 크기:\n        pass\n',
-        ):
-            with self.subTest(source=source):
-                runtime = make_runtime(source)
-                with self.assertRaises(SyntaxError):
-                    await runtime.initialize()
+    async def test_former_reserved_bindings_follow_python_scope_rules(self):
+        runtime = await self.prepare(
+            '값 = lambda 위치: 위치 + 1\n기록 = []\n'
+            'def 시작했을_때():\n    if (속도 := 2):\n        기록.append(값(속도))\n'
+            '    try:\n        1 / 0\n    except Exception as 크기:\n        기록.append(type(크기).__name__)\n',
+        )
+        runtime.start()
+        await settle()
+        self.assertIsNone(runtime.error)
+        self.assertEqual(runtime.shared_variables["기록"], [3, "ZeroDivisionError"])
 
     async def test_background_ignores_contact_handlers(self):
         for name in ("닿았을_때", "닿는_중", "닿는_중_종료"):
@@ -292,7 +294,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
                 '앞으로(100)\n오른쪽_돌기(90)\n'
                 'def 시작했을_때():\n    앞으로(100)\n    말하기("기다려요")\n'
                 '    기다리기(0.1)\n    크기_정하기(2)\n'
-                '    객체_구하기("고양이").알리기("끝")\n    말하기("완료")\n'
+                '    객체_가져오기("고양이").알리기("끝")\n    말하기("완료")\n'
                 'def 키_누름_중(키):\n    앞으로(200)\n'
                 '    왼쪽_돌기(90)\n    말하기(*키)\n'
             ),
@@ -358,7 +360,7 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
             'import math\n'
             '기록 = ["변수"]\n'
             '기록 += ["더하기"]\n'
-            '위치 = (30, 40)\n'
+            '초기_설정 = 위치_정하기((30, 40))\n'
             '말하기("함수 밖", 시간=None)\n'
             '앞으로(100)\n'
             '기다리기(1)\n'
