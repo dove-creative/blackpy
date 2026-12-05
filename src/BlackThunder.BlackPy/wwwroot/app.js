@@ -13,6 +13,9 @@
     const notice = document.getElementById("notice");
     const noticeMessage = document.getElementById("notice-message");
     const noticeSpinner = document.getElementById("notice-spinner");
+    const loadingOverlay = document.getElementById("loading-overlay");
+    const playground = document.querySelector(".playground");
+    const workspace = document.querySelector(".workspace");
     const startButton = document.getElementById("start-button");
     const stopButton = document.getElementById("stop-button");
     const restartButton = document.getElementById("restart-button");
@@ -381,6 +384,9 @@
 
         notice.dataset.state = message ? (loading ? "loading" : "error") : "idle";
         noticeSpinner.hidden = !loading;
+        loadingOverlay.hidden = !loading;
+        playground.classList.toggle("is-loading", loading);
+        workspace.setAttribute("aria-busy", String(loading));
         updateInput();
         const answerRunId = connected && receivedSnapshot && state.status === "running" ? state.runId : null;
         textInput.update(answerRunId, state.scene?.textInput, requestPending);
@@ -651,6 +657,8 @@
                 if (leavingPage || !connected || !receivedSnapshot)
                     throw new Error("웹 화면 연결을 확인한 뒤 다시 시작해 주세요.");
                 requestBody = JSON.stringify({ preparationId: preparedAssets.preparationId });
+                progressNotice = "실행을 준비하는 중입니다.";
+                updateControls();
             }
             const response = await fetch(`/api/${action}`, {
                 method: "POST",

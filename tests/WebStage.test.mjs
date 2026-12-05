@@ -30,7 +30,7 @@ function eventTarget(extra = {}) {
     };
 }
 
-function browser({ clipboardError, definition = project, displayError = false, prepareAssets } = {}) {
+function browser({ clipboardError, definition = project, displayError = false, prepareAssets, actionResponse } = {}) {
     const elements = new Map();
     const requests = [];
     const copied = [];
@@ -88,6 +88,8 @@ function browser({ clipboardError, definition = project, displayError = false, p
         }),
         async fetch(url, options) {
             requests.push({ url, body: options.body ? JSON.parse(options.body) : null });
+            if (actionResponse && ["/api/run", "/api/restart", "/api/stop"].includes(url))
+                return actionResponse(url);
             if (url.startsWith("/api/image?") || url.startsWith("/api/color-assets/image?"))
                 return { ok: true, status: 200, blob: async () => ({ name: url }) };
             if (url === "/api/display") {
@@ -106,7 +108,8 @@ function browser({ clipboardError, definition = project, displayError = false, p
         data: JSON.stringify({ type: "snapshot", runId, status, scene, output, preparationId }),
     },);
     const inputs = () => requests.filter(request => request.url === "/api/input").map(request => request.body);
-    return { document, window, element, requests, state, inputs, copied, captured };
+    return { document, window, element, requests, state, inputs, copied, captured,
+        disconnect: () => socket.emit("close"), };
 }
 
 test("project loading fetches every distinct costume image before switching or stamping", async () => {
@@ -237,6 +240,9 @@ test("run waits for the asset preparation and sends its identity", async () => {
     assert.equal(app.element("notice").dataset.state, "loading");
     assert.match(app.element("notice-message").textContent, /그림을 불러오는 중/);
     assert.equal(app.element("notice-spinner").hidden, false);
+    assert.equal(app.element("loading-overlay").hidden, false);
+    assert.equal(app.element(".workspace")["aria-busy"], "true");
+    assert.equal(app.element("stage").emit("keydown", { key: "a", code: "KeyA" }), false);
     app.state(null, "ready");
     assert.equal(app.element("notice").dataset.state, "loading");
     finishPreparation({ preparationId: "frozen", project, images: new Map(), dispose() {} });
@@ -248,6 +254,8 @@ test("run waits for the asset preparation and sends its identity", async () => {
     assert.equal(app.requests.filter(request => request.url === "/api/project").length, before);
     assert.equal(app.element("notice").dataset.state, "idle");
     assert.equal(app.element("notice-spinner").hidden, true);
+    assert.equal(app.element("loading-overlay").hidden, true);
+    assert.equal(app.element(".workspace")["aria-busy"], "false");
 });
 
 test("asset preparation failure prevents run and leaves an actionable error", async () => {
@@ -261,6 +269,45 @@ test("asset preparation failure prevents run and leaves an actionable error", as
     assert.equal(app.element("notice").dataset.state, "error");
     assert.equal(app.element("notice-spinner").hidden, true);
     assert.equal(app.element("start-button").disabled, false);
+    assert.equal(app.element("loading-overlay").hidden, true);
+    assert.equal(app.element(".workspace")["aria-busy"], "false");
+});
+
+test("restart keeps the overlay through the run request and clears it on rejection", async () => {
+    let finishRequest;
+    const app = browser({ actionResponse: () => new Promise(resolve => { finishRequest = resolve; }) });
+    app.state("previous", "completed");
+    await setImmediate();
+    app.element("restart-button").emit("click");
+    await setImmediate();
+    assert.ok(app.requests.some(request => request.url === "/api/restart"));
+    assert.match(app.element("notice-message").textContent, /실행을 준비하는 중/);
+    assert.equal(app.element("loading-overlay").hidden, false);
+    assert.equal(app.element(".workspace")["aria-busy"], "true");
+    finishRequest({ ok: false, status: 409, json: async () => ({ error: "실행을 다시 준비해 주세요." }) });
+    await setImmediate();
+    assert.equal(app.element("notice").dataset.state, "error");
+    assert.equal(app.element("loading-overlay").hidden, true);
+    assert.equal(app.element(".workspace")["aria-busy"], "false");
+    assert.equal(app.element("restart-button").disabled, false);
+});
+
+test("disconnect during preparation removes the overlay and keeps the connection error visible", async () => {
+    let finishPreparation;
+    const app = browser({ prepareAssets: () => new Promise(resolve => { finishPreparation = resolve; }) });
+    app.state(null, "ready");
+    await setImmediate();
+    app.element("start-button").emit("click");
+    assert.equal(app.element("loading-overlay").hidden, false);
+    app.disconnect();
+    assert.equal(app.element("loading-overlay").hidden, true);
+    assert.equal(app.element("notice-spinner").hidden, true);
+    assert.equal(app.element(".workspace")["aria-busy"], "false");
+    assert.match(app.element("notice-message").textContent, /연결이 끊어졌어요/);
+    app.window.emit("pagehide");
+    finishPreparation({ preparationId: "obsolete", project, images: new Map(), dispose() {} });
+    await setImmediate();
+    assert.ok(!app.requests.some(request => request.url === "/api/run"));
 });
 
 test("focus loss resets held input and completed runs accept neither keys nor presses", async () => {

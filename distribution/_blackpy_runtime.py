@@ -29,14 +29,12 @@ EVENT_ARGUMENTS = {
     "활성화됐을_때": 0, "비활성화됐을_때": 0, "삭제됐을_때": 0,
     "방송_받았을_때": 1,
     "키_누름": 1, "키_누름_중": 1, "키_누름_끝": 1,
-    "자신_클릭": 0, "자신_클릭_중": 0, "자신_클릭_끝": 0, "자신_우클릭": 0,
+    "자신_클릭": 0, "자신_클릭_중": 0, "자신_클릭_끝": 0,
     "닿았을_때": 1, "닿는_중": 1, "닿는_중_종료": 1,
 }
 CONTINUOUS_EVENTS = {"키_누름_중", "자신_클릭_중", "닿는_중", "업데이트될_때"}
 CONTACT_EVENTS = {"닿았을_때", "닿는_중", "닿는_중_종료"}
 LIFETIME_EVENTS = {"시작했을_때", "활성화됐을_때", "비활성화됐을_때", "삭제됐을_때", "멈췄을_때"}
-RENAMED_EVENTS = {"시작": "시작했을_때", "키_클릭": "키_누름",
-                  "키_클릭_중": "키_누름_중", "키_클릭_끝": "키_누름_끝"}
 
 
 async def invoke(function, *args, **kwargs):
@@ -155,7 +153,6 @@ class ProjectRuntime:
         self.pointer_target = None
         self.event_keys = set()
         self.event_pointer_target = None
-        self.event_right_pointer_target = None
         self.contacts = {actor.id: set() for actor in self.actors}
         self.tasks = set()
         self.task_owners = {}
@@ -245,18 +242,6 @@ class ProjectRuntime:
                 raise RuntimeError(f"코드가 종료 값 {error.code}로 끝났어요.") from error
             finally:
                 EXECUTION.reset(context)
-
-            for old, new in RENAMED_EVENTS.items():
-                function = namespace.get(old)
-                if inspect.iscoroutinefunction(function):
-                    argument = "" if new == "시작했을_때" else (
-                        "누른_키들" if new == "키_누름_중" else "누른_키"
-                    )
-                    line = function.__code__.co_firstlineno
-                    raise SyntaxError(
-                        f"{old} 이벤트의 이름이 {new}(으)로 바뀌었어요. def {new}({argument}):로 고쳐 주세요.",
-                        (filename, line, 1, source.splitlines()[line - 1]),
-                    )
 
             for name, count in EVENT_ARGUMENTS.items():
                 function = namespace.get(name)
@@ -468,7 +453,7 @@ class ProjectRuntime:
             if request["owner"] is obj:
                 request["future"].cancel()
                 self.input_requests.remove(request)
-        for attribute in ("pointer_target", "event_pointer_target", "event_right_pointer_target"):
+        for attribute in ("pointer_target", "event_pointer_target"):
             if getattr(self, attribute) is obj:
                 setattr(self, attribute, None)
         obj._speech_deadline = None
@@ -998,13 +983,7 @@ class ProjectRuntime:
                 button = event.get("button", "왼쪽")
                 if button in ("왼쪽", "오른쪽"):
                     self.press_key("마우스_" + button)
-                if button == "오른쪽" and self.event_right_pointer_target is None:
-                    self.event_right_pointer_target = next(
-                        (obj for obj in self.objects if obj.id == event.get("targetId")),
-                        self.click_target(event["x"], event["y"]),
-                    )
-                    self.dispatch(self.event_right_pointer_target, "자신_우클릭")
-                elif button == "왼쪽" and self.event_pointer_target is None:
+                if button == "왼쪽" and self.event_pointer_target is None:
                     self.event_pointer_target = next(
                         (obj for obj in self.objects if obj.id == event.get("targetId")),
                         self.click_target(event["x"], event["y"]),
@@ -1017,9 +996,7 @@ class ProjectRuntime:
                 button = event.get("button", "왼쪽")
                 if button in ("왼쪽", "오른쪽"):
                     self.release_key("마우스_" + button)
-                if button == "오른쪽":
-                    self.event_right_pointer_target = None
-                elif button == "왼쪽":
+                if button == "왼쪽":
                     self.release_pointer()
             elif kind == "reset":
                 for key in sorted(self.event_keys):
@@ -1028,7 +1005,6 @@ class ProjectRuntime:
                 if self.remote_exchange is None:
                     self.keyboard_generation += 1
                 self.release_pointer()
-                self.event_right_pointer_target = None
 
         # Queued transitions can lag behind the server's current movement state.
         if self.remote_exchange is None:

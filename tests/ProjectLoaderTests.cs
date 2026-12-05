@@ -41,7 +41,7 @@ namespace BlackThunder.BlackPy.Tests
         public void SnapshotRetainsEverySourceAndDefinitionUntilReadAgain()
         {
             using var project = new ProjectTestDirectory();
-            var original = Encoding.UTF8.GetBytes("# 한국어\ndef 시작():\n    앞으로(100)\n");
+            var original = Encoding.UTF8.GetBytes("# 한국어\ndef 시작했을_때():\n    앞으로(100)\n");
             File.WriteAllBytes(Path.Combine(project.Path, "고양이.py"), original);
             var first = ProjectLoader.ReadSnapshot(project.Path);
             File.WriteAllText(Path.Combine(project.Path, "고양이.py"), "# 바뀐 코드\n");

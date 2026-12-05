@@ -52,7 +52,7 @@ class PhysicsBridgeTests(unittest.IsolatedAsyncioTestCase):
         runtime = await self.prepare(
             'def 시작했을_때():\n    물리_설정("물리")\n    무게_정하기(10)\n'
             '    힘_작용하기(90, 10)\n    정지하기()\n'
-            '    말하기(str((물리_설정_가져오기(), 무게_가져오기(), 닿은_객체_리스트_가져오기())))\n',
+            '    말하기(str((물리_설정_가져오기(), 무게_가져오기(), 닿은_객체들_가져오기())))\n',
         )
         runtime.start()
         await settle()

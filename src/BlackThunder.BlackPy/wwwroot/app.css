@@ -21,6 +21,14 @@ code, .position-report, .output-icon { font-family: Consolas, "D2Coding", monosp
 h1, h2, h3, p { margin: 0; }
 button:disabled { cursor: default; opacity: 0.45; }
 .playground { width: min(1540px, 100%); margin: auto; padding: 26px 32px 30px; }
+.loading-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: rgb(75 85 99 / 18%);
+    pointer-events: none;
+}
+.playground.is-loading .page-header { position: relative; z-index: 21; }
 .page-header, .heading-group, .controls, .panel-heading, .position-report, .palette-heading {
     display: flex;
     align-items: center;

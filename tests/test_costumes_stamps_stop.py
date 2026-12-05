@@ -124,13 +124,6 @@ class FeatureTests(unittest.IsolatedAsyncioTestCase):
         runtime.actors[0].stamp()
         self.assertEqual(runtime.stamps[0]["id"], "stamp-0")
 
-    async def test_old_start_event_reports_new_name_and_source_line(self):
-        runtime = make_runtime("\ndef 시작():\n    pass\n")
-        self.addAsyncCleanup(runtime.close)
-        with self.assertRaisesRegex(SyntaxError, "def 시작했을_때\\(\\):") as result:
-            await runtime.initialize()
-        self.assertEqual(result.exception.lineno, 2)
-
     async def test_stop_ends_events_of_every_object(self):
         runtime = await self.prepare(
             '기록 = []\ndef 시작했을_때():\n    앞으로(1000)\n    기록.append("이동 끝")\n'

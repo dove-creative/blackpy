@@ -85,7 +85,7 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
     async def test_update_keeps_previous_rate_while_waiting_before_next_movement(self):
         runtime = await self.prepare(
             '조회 = False\ndef 업데이트될_때():\n    if 조회:\n'
-            '        닿은_색_리스트_가져오기()\n    앞으로(1)\n',
+            '        닿은_색들_가져오기()\n    앞으로(1)\n',
         )
         runtime.remote_exchange = object()
         actor = runtime.actors[0]
@@ -144,9 +144,9 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_queries_share_exchange_with_pending_motion_and_hide_await(self):
         runtime = make_runtime(
-            '기록 = []\ndef 시작했을_때():\n    좌표로(12, 34)\n'
-            '    대상들 = 닿은_객체_리스트_가져오기()\n'
-            '    if "#00FF00" in 닿은_색_리스트_가져오기():\n'
+            '기록 = []\ndef 시작했을_때():\n    위치_정하기(12, 34)\n'
+            '    대상들 = 닿은_객체들_가져오기()\n'
+            '    if "#00FF00" in 닿은_색들_가져오기():\n'
             '        기록.append((위치_가져오기(), 대상들))\n',
         )
         self.addAsyncCleanup(runtime.close)

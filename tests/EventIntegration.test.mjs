@@ -91,7 +91,7 @@ test("a start loop moves in 0.1 steps until space is held", async () => {
 
 test("background ignores actor functions while actor movement and shared commands still run", async () => {
     const commonSource = 'def 시작했을_때():\n    앞으로(40)\n    왼쪽_돌기(90)\n    말하기("완료", 시간=None)\n';
-    const background = 'def 시작했을_때():\n    앞으로(100)\n    오른쪽으로돌기(90)\n    좌표로(100, 100)\n' +
+    const background = 'def 시작했을_때():\n    앞으로(100)\n    오른쪽_돌기(90)\n    위치_정하기(100, 100)\n' +
         "    바라보기(90)\n    속도_변경(2)\n    크기_키우기(1)\n    크기_정하기(2)\n" +
         "    가시성_설정(False)\n    물리_설정(\"물리\")\n    무게_정하기(10)\n    힘_작용하기(90, 10)\n" +
         "    정지하기()\n    이름_정하기(\"다른 배경\")\n" + commonSource.replace("def 시작했을_때():\n", "") +
@@ -288,10 +288,6 @@ def 자신_클릭_중():
 
 def 자신_클릭_끝():
     print("SELF_UP", 이름_가져오기())
-
-
-def 자신_우클릭():
-    print("SELF_RIGHT", 이름_가져오기())
 `;
     await host.write(source, source, source);
     await host.run();
@@ -316,9 +312,7 @@ def 자신_우클릭():
         for (const key of keys) assert.equal(count(`MOUSE_DOWN ${name} ${key}`), 1);
     }
     assert.equal(count("SELF_LEFT 고양이"), 1, host.text());
-    assert.equal(count("SELF_RIGHT 자동차"), 1, host.text());
     assert.equal(count("SELF_LEFT 자동차"), 0);
-    assert.equal(count("SELF_RIGHT 고양이"), 0);
     assert.ok(count("SELF_HELD 고양이") > 0);
     await host.input("pointerup", { button: "왼쪽", x: 350, y: 250 });
     await host.wait(() => held("고양이", ["a", "마우스_오른쪽"]) && count("SELF_UP 고양이") === 1,
@@ -340,7 +334,7 @@ def 자신_우클릭():
     await pause(80);
     assert.doesNotMatch(host.text(), /MOUSE_HELD|SELF_HELD/);
     await host.input("pointerdown", { button: "오른쪽", x: 350, y: 250 });
-    await host.wait(() => count("SELF_RIGHT 배경") === 1 && held("고양이", ["마우스_오른쪽"]),
+    await host.wait(() => count("MOUSE_DOWN 배경 마우스_오른쪽") === 1 && held("고양이", ["마우스_오른쪽"]),
         "empty-space right click broadcasts the key after restart",);
     await host.input("pointerup", { button: "오른쪽" });
 },);

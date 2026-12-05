@@ -50,7 +50,9 @@ class StateFunctionTests(unittest.IsolatedAsyncioTestCase):
         runtime = await self.prepare()
         api = runtime.actors[0].commands()
         for name in ("위치_구하기", "방향_구하기", "객체_구하기", "크기_바꾸기",
-                     "무게_설정", "힘_작용", "정지", "중력_설정", "활성화_설정하기", "모두_멈추기"):
+                     "무게_설정", "힘_작용", "정지", "중력_설정", "활성화_설정하기", "모두_멈추기",
+                     "닿은_객체_리스트_가져오기", "닿은_색_리스트_가져오기",
+                     "좌표로", "왼쪽으로돌기", "오른쪽으로돌기"):
             self.assertNotIn(name, api)
 
     async def test_removed_stop_alias_fails_in_student_code_and_object_reference(self):

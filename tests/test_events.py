@@ -320,21 +320,6 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(SyntaxError, "입력값 1개"):
             await runtime.initialize()
 
-    async def test_previous_key_event_names_explain_the_new_names(self):
-        for old, new in (("키_클릭", "키_누름"), ("키_클릭_중", "키_누름_중"),
-                         ("키_클릭_끝", "키_누름_끝"),):
-            for background in (False, True):
-                with self.subTest(old=old, background=background):
-                    source = f'def {old}(누른_키):\n    pass\n'
-                    runtime = make_runtime(
-                        actor_source="" if background else source,
-                        background_source=source if background else "",
-                    )
-                    with self.assertRaisesRegex(SyntaxError, f"{old}.*{new}") as caught:
-                        await runtime.initialize()
-                    self.assertEqual(caught.exception.lineno, 1)
-                    self.assertFalse(runtime.initialized)
-
     async def test_new_key_event_names_receive_press_hold_and_release(self):
         runtime = await self.prepare(
             '기록 = []\n'

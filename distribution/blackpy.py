@@ -697,8 +697,7 @@ class ScriptObject:
 
     def commands(self):
         return {
-            "앞으로": self.forward, "왼쪽으로돌기": self.left,
-            "오른쪽으로돌기": self.right, "좌표로": self.goto,
+            "앞으로": self.forward,
             "위치_정하기": self.set_position, "위치로_가기": self.move_to,
             "바라보기": self.look, "속도_변경": self.change_speed,
             "크기_키우기": self.change_scale, "크기_정하기": self.set_scale,
@@ -706,8 +705,8 @@ class ScriptObject:
             "기다리기": self.runtime.wait, "객체_가져오기": self.runtime.object_of,
             "랜덤": random_integer, "각도로": vector_angle,
             "누른_키들_가져오기": self.runtime.pressed_keys,
-            "닿은_객체_리스트_가져오기": self.get_touching_objects,
-            "닿은_색_리스트_가져오기": self.get_touching_colors,
+            "닿은_객체들_가져오기": self.get_touching_objects,
+            "닿은_색들_가져오기": self.get_touching_colors,
             "이름_가져오기": self.get_name,
             "위치_가져오기": self.get_position, "방향_가져오기": self.get_heading,
             "속도_가져오기": self.get_speed, "속도_정하기": self.set_speed,

@@ -88,7 +88,7 @@ test("implicit commands are recognized while misspellings and wrong argument typ
         'def 시작했을_때():\n    말하기("안녕")\n    앞으로(100)\n    바라보기(90)\n    바라보기(1, 2)\n'
         + "    왼쪽_돌기(10)\n    오른쪽_돌기(10)\n    물리_설정(\"물리\")\n    무게_정하기(10)\n"
         + "    힘_작용하기(90, 10)\n    정지하기()\n    중력_설정하기(0.5)\n    이름_정하기(\"새 고양이\")\n"
-        + "    print(len(이름_가져오기()), 위치_가져오기(\"고양이\"), 물리_설정_가져오기(), 무게_가져오기(), 중력_가져오기(), 닿은_객체_리스트_가져오기())\n"
+        + "    print(len(이름_가져오기()), 위치_가져오기(\"고양이\"), 물리_설정_가져오기(), 무게_가져오기(), 중력_가져오기(), 닿은_객체들_가져오기())\n"
         + '    키들: list[str] = 누른_키들_가져오기()\n'
         + "    마우스: tuple[float, float] = 위치_가져오기(\"마우스\")\n"
         + '    위치_정하기(마우스)\n    위치_정하기(1, 2)\n    위치로_가기([3, 4])\n    위치로_가기(3, 4)\n'
@@ -136,9 +136,9 @@ test("contact getters retain string-list types and parameterless calls inside an
     const filename = path.join(directory, "test.py");
     await writeFile(filename, [
         "from typing import Callable", "", "def 업데이트될_때() -> None:",
-        "    객체들: list[str] = 닿은_객체_리스트_가져오기()",
-        "    색들: list[str] = 닿은_색_리스트_가져오기()",
-        '    if "#5B3A29" in 색들:', "        좌표로(0, 0)",
+        "    객체들: list[str] = 닿은_객체들_가져오기()",
+        "    색들: list[str] = 닿은_색들_가져오기()",
+        '    if "#5B3A29" in 색들:', "        위치_정하기(0, 0)",
         "    print([이름.upper() for 이름 in 객체들])", "",
         "반복: Callable[[], None] = 업데이트될_때", "",
     ].join("\n"));
@@ -148,10 +148,10 @@ test("contact getters retain string-list types and parameterless calls inside an
 
     await writeFile(filename, [
         "def 업데이트될_때():",
-        "    객체들: list[int] = 닿은_객체_리스트_가져오기()",
-        "    색들: list[int] = 닿은_색_리스트_가져오기()",
-        '    닿은_객체_리스트_가져오기("물고기")',
-        '    닿은_색_리스트_가져오기("#5B3A29")', "",
+        "    객체들: list[int] = 닿은_객체들_가져오기()",
+        "    색들: list[int] = 닿은_색들_가져오기()",
+        '    닿은_객체들_가져오기("물고기")',
+        '    닿은_색들_가져오기("#5B3A29")', "",
     ].join("\n"));
     const invalid = analyze(directory);
     assert.equal(invalid.summary.errorCount, 4, JSON.stringify(invalid.generalDiagnostics));

@@ -202,7 +202,7 @@ class FlipTests(unittest.IsolatedAsyncioTestCase):
     async def test_physical_flip_reflects_remaining_motion_and_turn(self):
         runtime = await self.prepare(
             'def 시작했을_때():\n    앞으로(100)\n'
-            'def 키_누름(키):\n    왼쪽으로돌기(90)\n',
+            'def 키_누름(키):\n    왼쪽_돌기(90)\n',
         )
         runtime.start()
         await tick(runtime, 0, [{"kind": "keydown", "key": "a"}])

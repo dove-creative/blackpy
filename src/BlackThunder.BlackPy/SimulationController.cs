@@ -357,7 +357,6 @@ namespace BlackThunder.BlackPy
                     input.Generation = ReleaseKey(input.Key);
                     break;
                 case "pointerdown" when input.Button == "오른쪽":
-                    input.TargetId = Hit(input.X, input.Y);
                     input.Generation = PressKey("마우스_오른쪽");
                     break;
                 case "pointerup" when input.Button == "오른쪽":

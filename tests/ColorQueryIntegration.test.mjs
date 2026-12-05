@@ -38,10 +38,10 @@ test("color lookup follows applied movement and updates run without browser fram
 def 업데이트될_때():
     global 검사_수
     검사_수 += 1
-    좌표로(-300, 0)
-    print("LEFT", 닿은_색_리스트_가져오기())
-    좌표로(300, 0)
-    print("RIGHT", 닿은_색_리스트_가져오기())
+    위치_정하기(-300, 0)
+    print("LEFT", 닿은_색들_가져오기())
+    위치_정하기(300, 0)
+    print("RIGHT", 닿은_색들_가져오기())
     if 검사_수 == 3:
         멈추기()
 `, "", "", project);
@@ -116,7 +116,7 @@ test("prepared sources and image bytes stay frozen and stale preparation cannot 
 test("unprepared color lookup fails clearly and incomplete upload never starts Python", async () => {
     const host = await new TestHost().open();
     try {
-        await host.write('def 시작했을_때():\n    print(닿은_색_리스트_가져오기())\n');
+        await host.write('def 시작했을_때():\n    print(닿은_색들_가져오기())\n');
         const manifest = (await host.request("/api/color-assets/prepare")).body;
         assert.equal((await host.request("/api/run", { preparationId: manifest.preparationId })).status, 409);
         await host.run();
@@ -134,10 +134,10 @@ test("object getter uses current names and wall names after teleport", async () 
         await host.write(`def 시작했을_때():
     대상 = 객체_가져오기("자동차")
     대상.이름_바꾸기()
-    좌표로(150, 0)
-    print("OBJECT", 닿은_객체_리스트_가져오기())
-    좌표로(357, 0)
-    print("WALL", 닿은_객체_리스트_가져오기())
+    위치_정하기(150, 0)
+    print("OBJECT", 닿은_객체들_가져오기())
+    위치_정하기(357, 0)
+    print("WALL", 닿은_객체들_가져오기())
 ` , 'def 이름_바꾸기():\n    이름_정하기("새 자동차")\n', "", project);
         await host.run();
         assert.equal((await host.done()).status, "completed", host.text());

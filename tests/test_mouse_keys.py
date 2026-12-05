@@ -17,7 +17,7 @@ class MouseKeyTests(unittest.IsolatedAsyncioTestCase):
         return runtime
 
     async def test_both_buttons_join_keys_once_and_preserve_captured_self_clicks(self):
-        source = 'def 키_누름(키):\n    기록.append(("down", 이름_가져오기(), 키))\n\n\ndef 키_누름_중(키들):\n    기록.append(("held", 이름_가져오기(), 키들.copy()))\n    키들.clear()\n\n\ndef 키_누름_끝(키):\n    기록.append(("up", 이름_가져오기(), 키))\n\n\ndef 자신_클릭():\n    기록.append(("left", 이름_가져오기()))\n\n\ndef 자신_클릭_중():\n    기록.append(("left-held", 이름_가져오기()))\n\n\ndef 자신_클릭_끝():\n    기록.append(("left-up", 이름_가져오기()))\n\n\ndef 자신_우클릭():\n    기록.append(("right", 이름_가져오기()))\n'
+        source = 'def 키_누름(키):\n    기록.append(("down", 이름_가져오기(), 키))\n\n\ndef 키_누름_중(키들):\n    기록.append(("held", 이름_가져오기(), 키들.copy()))\n    키들.clear()\n\n\ndef 키_누름_끝(키):\n    기록.append(("up", 이름_가져오기(), 키))\n\n\ndef 자신_클릭():\n    기록.append(("left", 이름_가져오기()))\n\n\ndef 자신_클릭_중():\n    기록.append(("left-held", 이름_가져오기()))\n\n\ndef 자신_클릭_끝():\n    기록.append(("left-up", 이름_가져오기()))\n'
         runtime = await self.prepare(source, background_source="기록 = []\n" + source, other_source=source)
         await tick(runtime, events=[
             {"kind": "keydown", "key": "a"},
@@ -36,8 +36,8 @@ class MouseKeyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([entry[2] for entry in record if entry[:2] == ("down", name)],
                              ["a", "마우스_왼쪽", "마우스_오른쪽"])
             self.assertIn(("held", name, expected), record)
-        self.assertEqual([entry for entry in record if entry[0] in ("left", "right")],
-                         [("left", "고양이"), ("right", "자동차")])
+        self.assertEqual([entry for entry in record if entry[0] == "left"],
+                         [("left", "고양이")])
         self.assertIn(("left-held", "고양이"), record)
 
         await tick(runtime, events=[{"kind": "pointerup", "button": "왼쪽", "x": 350, "y": 200}])
@@ -67,7 +67,6 @@ class MouseKeyTests(unittest.IsolatedAsyncioTestCase):
                          sorted(["위", *BUTTON_KEYS.values()]) + ["자신_클릭_끝"])
         self.assertEqual(runtime.pressed_keys(), [])
         self.assertIsNone(runtime.event_pointer_target)
-        self.assertIsNone(runtime.event_right_pointer_target)
 
     async def test_released_mouse_generation_cannot_apply_delayed_held_movement(self):
         for button, key in BUTTON_KEYS.items():

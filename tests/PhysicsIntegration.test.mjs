@@ -76,12 +76,12 @@ test("renaming keeps contact identity and lookup uses the new name", async () =>
     project.actors[1].x = 0;
     // The rename must precede the first contact, so it runs through a top-level assignment.
     await host.write('_ = 이름_정하기("새 고양이")\n' +
-        "def 닿았을_때(상대):\n    print(\"CONTACT\", 닿은_객체_리스트_가져오기())\n" +
+        "def 닿았을_때(상대):\n    print(\"CONTACT\", 닿은_객체들_가져오기())\n" +
         'def 키_누름(키):\n    가시성_설정(False)\n',
     "def 닿았을_때(상대):\n    print(\"LOOKUP\", 상대, 위치_가져오기(\"새 고양이\"))\n" +
-        "def 닿는_중_종료(상대):\n    print(\"EXIT\", 상대, 닿은_객체_리스트_가져오기())\n", "", project,);
+        "def 닿는_중_종료(상대):\n    print(\"EXIT\", 상대, 닿은_객체들_가져오기())\n", "", project,);
     await host.run();
-    await host.wait(() => host.text().includes("LOOKUP"), "renamed contact");
+    await host.wait(() => host.text().includes("LOOKUP") && host.text().includes("CONTACT"), "renamed contact");
     assert.match(host.text(), /CONTACT \['자동차'\]/);
     assert.match(host.text(), /LOOKUP 새 고양이 \(0(?:\.0)?, 0(?:\.0)?\)/);
     assert.equal(host.sprite("새 고양이").id, "actor-1");

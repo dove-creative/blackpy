@@ -25,7 +25,7 @@ test("one common palette exposes all commands and marks actor-only cards", () =>
     assert.equal(lookup.rows[0].kind, "value");
     assert.match(lookup.note, /깨지기/);
     assert.ok(codes.includes("def 닿는_중_종료(상대):\n    pass"));
-    assert.ok(["위치_가져오기()", "위치_정하기((0, 0))", "위치로_가기((100, 0))",
+    assert.ok(["위치_가져오기()", "위치_정하기(0, 0)", "위치로_가기(100, 0)",
         "방향_가져오기()", "속도_가져오기()", "크기_가져오기()", "가시성_가져오기()", "속도_변경(1)", "가시성_설정(True)",
         "크기_정하기(1)", "크기_키우기(0.1)",].every(code => codes.includes(code)),);
     assert.ok(codes.every(code => !/^(위치|방향|속도|크기|가시성|배경|물리|무게|중력)\s*=/.test(code)));
@@ -68,7 +68,7 @@ test("physics contains modes and forces while sensing contains contact events", 
     const contacts = availableCards("sensing").find(card => card.title.startsWith("충돌"));
     assert.equal(contacts.actor, true);
     assert.deepEqual(contacts.rows.map(row => [row.code, row.kind]), [
-        ["닿은_객체_리스트_가져오기()", "value"], ["닿은_색_리스트_가져오기()", "value"],
+        ["닿은_객체들_가져오기()", "value"], ["닿은_색들_가져오기()", "value"],
         ["def 닿았을_때(상대):\n    pass", "event"],
         ["def 닿는_중(상대_리스트):\n    pass", "event"], ["def 닿는_중_종료(상대):\n    pass", "event"],
     ]);
@@ -100,7 +100,7 @@ test("object palette repeats the same lifecycle handlers and exposes activation,
     assert.ok(allCards().flatMap(card => card.rows).every(row => !row.code.includes("색에_닿았을_때")));
     assert.ok(allCards().flatMap(card => card.rows).every(row => row.code !== "닿은_객체_리스트"));
     assert.ok(allCards().flatMap(card => card.rows).every(row => !row.code.includes("복제본")));
-    assert.ok(events.some(card => card.rows.some(row => row.code === "def 자신_우클릭():\n    pass")));
+    assert.ok(events.every(card => card.rows.every(row => !row.code.includes("자신_우클릭"))));
     assert.ok(events.some(card => card.rows.some(row => row.code === "def 멈췄을_때():\n    pass")));
 });
 
