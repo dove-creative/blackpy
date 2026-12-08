@@ -44,19 +44,19 @@
 
 ### C#
 
-- `conventions/02. dove CSharp Convention.md`와 `instructions/플랫폼 기준 - CSharp.md`를 읽는다.
+- `conventions/02.1.1. dove CSharp Convention.md`와 `instructions/플랫폼 기준 - CSharp.md`를 읽는다.
 - 실행부의 대상은 .NET 10, C# 언어 버전은 9이다. nullable을 사용하며 implicit using은 사용하지 않는다.
 - `.csproj`, `.props`, `.targets`, 솔루션 파일에도 LF 규칙을 적용한다.
 
 ### Python
 
-- `conventions/02. dove Python Convention.md`의 PEP 8과 공통 규칙을 따른다.
+- `conventions/02.2. dove Python Convention.md`의 PEP 8과 공통 규칙을 따른다.
 - 학생 실행 환경은 Python 3.10 이상이다. BlackPy 설치형 외의 Python 실행 의존성은 현재 제공하지 않는다. wheel 빌드와 편집기 검증용 도구는 개발 환경에만 설치한다.
 - 교육 예제는 학생의 이해와 수업 진도를 우선한다. C 계열의 영역 구분과 120자 줄 길이 규칙을 Python에 적용하지 않는다.
 
 ### JavaScript와 PowerShell
 
-- JavaScript는 `conventions/02. dove CF Convention.md`를, PowerShell은 `conventions/02. dove Common Convention.md`를 기본 문서로 읽는다.
+- JavaScript는 `conventions/02.1. dove CF Convention.md`를, PowerShell은 `conventions/02. dove Common Convention.md`를 기본 문서로 읽는다.
 - JavaScript 테스트는 Node.js 22 이상, 배포 스크립트는 PowerShell 7을 기준으로 한다.
 
 ## 의존성과 배포
