@@ -1,14 +1,14 @@
 {
   "repository": "https://github.com/dove-creative/uniengine",
   "branch": "main",
-  "commit": "cb9ab7baa5b24bd56a3cd3991a51098bd64e39da",
+  "commit": "113294636f057fba762d19196f2d1957e21965f9",
   "framework": "netstandard2.1",
   "packages": [
     {
       "id": "BlackThunder.UniEngine",
-      "version": "0.1.2",
-      "file": "BlackThunder.UniEngine.0.1.2.nupkg",
-      "sha256": "69038A003E9940C15B0CA9DA55FD5929771D63B0EC047F0C09E59CD96A5B957E"
+      "version": "0.1.4",
+      "file": "BlackThunder.UniEngine.0.1.4.nupkg",
+      "sha256": "E11B666FA26535C1F7055C057677BFE2D530C8820C0ABD9293703E5A8AADC084"
     },
     {
       "id": "BlackThunder.BlackboxSystem",
@@ -17,6 +17,14 @@
       "sourceCommit": "05eeecbd57c7884b86bcf97e073003a9c94e6fb1",
       "file": "BlackThunder.BlackboxSystem.0.2.1.nupkg",
       "sha256": "0C630206C104C7EA729406A342A16DCB812DB3CD8DEC4034F2A16217DEB43C42"
+    },
+    {
+      "id": "BlackThunder.Rapier.Native",
+      "version": "0.36.1",
+      "repository": "https://github.com/dimforge/rapier",
+      "sourceCommit": "475caa3ff4646fd9a796b67d14116256f4962bc7",
+      "file": "BlackThunder.Rapier.Native.0.36.1.nupkg",
+      "sha256": "DBCF2EADE5C8CE699F97BD40AC533BFCEFDA96ABD0F50CE2C3E944316A37B9FE"
     }
   ]
 }

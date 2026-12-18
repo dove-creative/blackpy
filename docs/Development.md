@@ -168,11 +168,14 @@ BlackPy는 UniEngine과 BlackboxSystem, Box2D.NET을 NuGet으로 직접 참조�
 
 | 패키지 | 버전 | 소스 커밋 |
 | --- | --- | --- |
-| `BlackThunder.UniEngine` | `0.1.2` | `cb9ab7baa5b24bd56a3cd3991a51098bd64e39da` |
+| `BlackThunder.UniEngine` | `0.1.4` | `113294636f057fba762d19196f2d1957e21965f9` |
 | `BlackThunder.BlackboxSystem` | `0.2.1` | `05eeecbd57c7884b86bcf97e073003a9c94e6fb1` |
+| `BlackThunder.Rapier.Native` | `0.36.1` | [dimforge/rapier `475caa3`](https://github.com/dimforge/rapier/commit/475caa3ff4646fd9a796b67d14116256f4962bc7) |
 | `Box2D.NET` | `3.1.654` | [3.1.654 태그](https://github.com/ikpil/Box2D.NET/tree/3.1.654) |
 
-BlackThunder 패키지의 버전·소스·SHA-256 기준은 [source-manifest.json](../packages/source-manifest.json)이다. `NuGet.config`는 `BlackThunder.*` 패키지를 `packages` 로컬 피드에서 복원하도록 지정한다. 라이브러리마다 외부 개발 폴더를 직접 프로젝트 참조하지 않는다. 현재 UniEngine 패키지의 검증 결과는 [UniEngine 0.1.2 갱신 검증 기록](검증%20기록/2026-12-15%20UniEngine%200.1.2%20갱신.md)에 있다.
+BlackThunder 패키지의 버전·소스·SHA-256 기준은 [source-manifest.json](../packages/source-manifest.json)이다. `NuGet.config`는 `BlackThunder.*` 패키지를 `packages` 로컬 피드에서 복원하도록 지정한다. 라이브러리마다 외부 개발 폴더를 직접 프로젝트 참조하지 않는다. 현재 UniEngine 패키지의 검증 결과는 [UniEngine 0.1.4 갱신 검증 기록](검증%20기록/2026-12-18%20UniEngine%200.1.4%20갱신.md)에 있다.
+
+UniEngine 0.1.4는 공간 시스템의 Rapier 어댑터가 쓰는 네이티브 라이브러리를 `BlackThunder.Rapier.Native` 패키지 의존성으로 받는다. BlackPy는 물리에 Box2D.NET을 사용하므로 이 패키지를 `ExcludeAssets="native"`로 직접 참조하여 실행부와 wheel에 Rapier DLL을 넣지 않는다. 배포하지 않으므로 Rapier의 라이선스 고지도 동봉하지 않는다.
 
 물리 엔진은 [Box2D.NET](https://www.nuget.org/packages/Box2D.NET/3.1.654)의 순수 C# 구현을 사용한다. .NET 10용 패키지에는 추가 패키지 의존성이 없으며 Python 패키지나 엔진의 예제용 렌더링 라이브러리를 배포하지 않는다. MIT 라이선스 원문은 [3.1.654 LICENSE](https://github.com/ikpil/Box2D.NET/blob/3.1.654/LICENSE)에서 가져온 [Box2D.NET.LICENSE.md](../packages/Box2D.NET.LICENSE.md)에 보관한다. Publish는 이 고지를 공통 실행부의 licenses에 복사하며 wheel에도 같은 실행부·고지를 포함한다.
 

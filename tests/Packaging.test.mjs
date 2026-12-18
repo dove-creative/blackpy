@@ -40,6 +40,7 @@ with zipfile.ZipFile(sys.argv[1]) as wheel:
         assert.ok(inspection.names.includes(name), name);
     }
     assert.ok(inspection.names.some(name => name.endsWith("/THIRD-PARTY-NOTICES.txt")));
+    assert.ok(inspection.names.every(name => !name.toLowerCase().includes("rapier")), "Rapier natives are not shipped");
     assert.ok(inspection.names.every(name => !name.includes("__pycache__") && !name.endsWith(".pyc")));
     const install = ["-m", "pip", "install", "--no-index", "--no-deps", wheel];
     invoke(python, install);

@@ -3,8 +3,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$commit = 'cb9ab7baa5b24bd56a3cd3991a51098bd64e39da'
-$version = '0.1.2'
+$commit = '113294636f057fba762d19196f2d1957e21965f9'
+$version = '0.1.4'
 $toolRoot = Split-Path -Parent $PSScriptRoot
 $feed = Join-Path $toolRoot 'packages'
 $package = Join-Path $feed "BlackThunder.UniEngine.$version.nupkg"
@@ -26,14 +26,21 @@ $project = Join-Path $source 'src\UniEngine.csproj'
     '-p:RepositoryUrl=https://github.com/dove-creative/uniengine'
 if ($LASTEXITCODE -ne 0) { throw 'UniEngine packaging failed.' }
 
-$blackbox = Join-Path $source 'packages\BlackThunder.BlackboxSystem.0.2.1.nupkg'
-$blackboxTarget = Join-Path $feed ([IO.Path]::GetFileName($blackbox))
-if (-not (Test-Path -LiteralPath $blackboxTarget)) {
-    Copy-Item -LiteralPath $blackbox -Destination $blackboxTarget
+# Copies a dependency package pinned by the UniEngine source; an existing copy must be identical.
+function Copy-PinnedPackage([string]$FileName) {
+    $pinned = Join-Path $source "packages\$FileName"
+    $target = Join-Path $feed $FileName
+    if (-not (Test-Path -LiteralPath $target)) {
+        Copy-Item -LiteralPath $pinned -Destination $target
+    }
+    if ((Get-FileHash -LiteralPath $pinned).Hash -ne (Get-FileHash -LiteralPath $target).Hash) {
+        throw "The existing package does not match the pinned source: $FileName"
+    }
+    return $target
 }
-if ((Get-FileHash -LiteralPath $blackbox).Hash -ne (Get-FileHash -LiteralPath $blackboxTarget).Hash) {
-    throw 'The existing Blackbox package does not match the pinned source.'
-}
+
+$blackboxTarget = Copy-PinnedPackage 'BlackThunder.BlackboxSystem.0.2.1.nupkg'
+$rapierTarget = Copy-PinnedPackage 'BlackThunder.Rapier.Native.0.36.1.nupkg'
 
 Copy-Item -LiteralPath (Join-Path $source 'LICENSE.md') -Destination (Join-Path $feed 'UniEngine.LICENSE.md')
 $manifest = [ordered]@{
@@ -47,7 +54,11 @@ $manifest = [ordered]@{
         [ordered]@{ id = 'BlackThunder.BlackboxSystem'; version = '0.2.1';
             repository = 'https://github.com/dove-creative/blackbox-system';
             sourceCommit = '05eeecbd57c7884b86bcf97e073003a9c94e6fb1';
-            file = [IO.Path]::GetFileName($blackboxTarget); sha256 = (Get-FileHash -LiteralPath $blackboxTarget).Hash }
+            file = [IO.Path]::GetFileName($blackboxTarget); sha256 = (Get-FileHash -LiteralPath $blackboxTarget).Hash },
+        [ordered]@{ id = 'BlackThunder.Rapier.Native'; version = '0.36.1';
+            repository = 'https://github.com/dimforge/rapier';
+            sourceCommit = '475caa3ff4646fd9a796b67d14116256f4962bc7';
+            file = [IO.Path]::GetFileName($rapierTarget); sha256 = (Get-FileHash -LiteralPath $rapierTarget).Hash }
     )
 }
 $json = ($manifest | ConvertTo-Json -Depth 5).Replace("`r`n", "`n") + "`n"
