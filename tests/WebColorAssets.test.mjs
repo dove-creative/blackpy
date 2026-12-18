@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import vm from "node:vm";
 
 const require = createRequire(import.meta.url);
-const { prepare, encodeRgba } = require("../src/BlackThunder.BlackPy/wwwroot/color-assets.js");
+const { prepare, digestRgba } = require("../src/BlackThunder.BlackPy/wwwroot/color-assets.js");
 const rendererSource = await readFile(new URL("../src/BlackThunder.BlackPy/wwwroot/scene.js", import.meta.url), "utf8");
+const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
-test("asset preparation uploads decoded RGBA before returning the frozen project and images", async () => {
+test("asset preparation reuses unchanged rasters and uploads raw RGBA for the rest", async () => {
     const requests = [];
     const rendered = [];
     const released = [];
@@ -18,12 +20,16 @@ test("asset preparation uploads decoded RGBA before returning the frozen project
         { key: "image:미로.svg", kind: "image", image: "미로.svg" },
     ];
     const image = { name: "frozen" };
+    const pixels = { "background:plain": [1, 2, 3, 255, 4, 5, 6, 255], "image:미로.svg": [255, 0, 0, 255, 0, 0, 0, 0] };
     const prepared = await prepare("token", {
         fetch: async (url, options) => {
             requests.push({ url, options });
+            const path = url.split("?")[0];
+            const body = path.endsWith("reuse") ? JSON.parse(options.body) : null;
             return {
                 ok: true, blob: async () => ({ name: "미로.svg" }),
-                json: async () => url.endsWith("prepare") ? { preparationId: "one", project, assets } : { ok: true },
+                json: async () => path.endsWith("prepare") ? { preparationId: "one", project, assets }
+                    : body ? { reused: body.key === "background:plain" } : { ok: true },
             };
         },
         decodeImage: async blob => {
@@ -33,22 +39,32 @@ test("asset preparation uploads decoded RGBA before returning the frozen project
         releaseUrl: url => released.push(url),
         renderer: { rasterizeAsset: (asset, decoded) => {
             rendered.push({ asset, decoded });
-            return { width: 2, height: 1, minX: -0.5, minY: -0.5, maxX: 0.5, maxY: 0.5,
-                rgba: new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 0, 0]) };
+            return { width: 2, height: 1, minX: -0.5, minY: -0.5, maxX: 0.54, maxY: 0.5,
+                rgba: new Uint8ClampedArray(pixels[asset.key]) };
         } },
     });
     assert.deepEqual(requests.map(request => request.url.split("?")[0]), [
-        "/api/color-assets/prepare", "/api/color-assets/upload", "/api/color-assets/image", "/api/color-assets/upload",
+        "/api/color-assets/prepare", "/api/color-assets/reuse", "/api/color-assets/image",
+        "/api/color-assets/reuse", "/api/color-assets/upload",
     ]);
     assert.equal(rendered[0].decoded, null);
     assert.equal(rendered[1].decoded, image);
-    const query = new URL(requests[2].url, "http://localhost").searchParams;
-    assert.equal(query.get("preparationId"), "one");
-    assert.equal(query.get("name"), "미로.svg");
-    const upload = JSON.parse(requests.at(-1).options.body);
-    assert.equal(upload.preparationId, "one");
-    assert.equal(upload.key, "image:미로.svg");
-    assert.deepEqual([...Buffer.from(upload.rgba, "base64")], [255, 0, 0, 255, 0, 0, 0, 0]);
+    const imageQuery = new URL(requests[2].url, "http://localhost").searchParams;
+    assert.equal(imageQuery.get("preparationId"), "one");
+    assert.equal(imageQuery.get("name"), "미로.svg");
+    assert.deepEqual(JSON.parse(requests[1].options.body), {
+        preparationId: "one", key: "background:plain", width: 2, height: 1,
+        minX: -0.5, minY: -0.5, maxX: 0.54, maxY: 0.5, digest: sha256(Uint8Array.from(pixels["background:plain"])),
+    });
+    const upload = requests.at(-1);
+    const query = new URL(upload.url, "http://localhost").searchParams;
+    assert.deepEqual(Object.fromEntries(query), {
+        preparationId: "one", key: "image:미로.svg", width: "2", height: "1",
+        minX: "-0.5", minY: "-0.5", maxX: "0.54", maxY: "0.5",
+    });
+    assert.equal(upload.options.headers["Content-Type"], "application/octet-stream");
+    assert.equal(upload.options.headers["X-Playground-Token"], "token");
+    assert.deepEqual([...upload.options.body], pixels["image:미로.svg"]);
     assert.equal(prepared.project, project);
     assert.equal(prepared.images.get("미로.svg").image, image);
     assert.deepEqual(released, []);
@@ -57,14 +73,30 @@ test("asset preparation uploads decoded RGBA before returning the frozen project
     assert.equal(prepared.images.size, 0);
 });
 
+test("pictures are uploaded without asking for reuse when no digest is available", async () => {
+    const paths = [];
+    await prepare("token", {
+        fetch: async url => {
+            paths.push(url.split("?")[0]);
+            const assets = [{ key: "background:plain", kind: "background", name: "plain" }];
+            return {
+                ok: true, json: async () => url.endsWith("prepare") ? { preparationId: "one", project: {}, assets } : {},
+            };
+        },
+        digest: async () => null,
+        renderer: { rasterizeAsset: () => ({ width: 1, height: 1, rgba: new Uint8ClampedArray(4) }) },
+    });
+    assert.deepEqual(paths, ["/api/color-assets/prepare", "/api/color-assets/upload"]);
+});
+
 test("failed upload releases decoded images and never reports preparation as complete", async () => {
     const released = [];
     await assert.rejects(prepare("token", {
         fetch: async url => ({
-            ok: !url.endsWith("upload"), blob: async () => ({}),
+            ok: !url.includes("/upload?"), blob: async () => ({}),
             json: async () => url.endsWith("prepare") ? {
                 preparationId: "one", project: {}, assets: [{ key: "image:a.png", kind: "image", image: "a.png" }],
-            } : { error: "준비가 바뀌었습니다." },
+            } : url.endsWith("reuse") ? { reused: false } : { error: "준비가 바뀌었습니다." },
         }),
         decodeImage: async () => ({ image: {}, url: "blob:a" }),
         releaseUrl: url => released.push(url),
@@ -73,9 +105,9 @@ test("failed upload releases decoded images and never reports preparation as com
     assert.deepEqual(released, ["blob:a"]);
 });
 
-test("RGBA encoding handles arrays larger than a function argument limit", () => {
-    const bytes = Uint8Array.from({ length: 200000 }, (_, index) => index % 256);
-    assert.deepEqual(new Uint8Array(Buffer.from(encodeRgba(bytes), "base64")), bytes);
+test("RGBA digest is the lowercase SHA-256 of the pixel bytes", async () => {
+    const bytes = Uint8ClampedArray.from({ length: 200000 }, (_, index) => index % 256);
+    assert.equal(await digestRgba(bytes), sha256(bytes));
 });
 
 function assetRenderer() {

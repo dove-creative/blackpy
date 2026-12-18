@@ -1,4 +1,5 @@
 using System;
+using System.Security.Cryptography;
 using BlackThunder.BlackPy;
 using NUnit.Framework;
 
@@ -258,6 +259,54 @@ namespace BlackThunder.BlackPy.Tests
             Assert.That(engine.ByteCount, Is.Zero);
         }
 
+        [Test]
+        public void ReuseAdoptsOnlyRastersWithTheSameDigestSizeAndBounds()
+        {
+            var previous = new ColorContactController();
+            var background = Solid("background:plain", 1, 2, 3);
+            previous.Register(background);
+            var engine = new ColorContactController();
+            Assert.That(engine.Reuse(Reference("background:plain", background), null), Is.False);
+            Assert.That(engine.Reuse(Reference("background:plain", Solid("other", 9, 9, 9)), previous), Is.False);
+            var shifted = Reference("background:plain", background);
+            shifted.MaxX = 0.6;
+            Assert.That(engine.Reuse(shifted, previous), Is.False);
+            Assert.That(engine.AssetCount, Is.Zero);
+
+            var reference = Reference("background:plain", background);
+            reference.Digest = reference.Digest.ToUpperInvariant();
+            Assert.That(engine.Reuse(reference, previous), Is.True);
+            Assert.That(engine.Reuse(Reference("image:copy.png", background), null), Is.True);
+            Assert.That(engine.AssetCount, Is.EqualTo(2));
+            Assert.That(engine.ByteCount, Is.EqualTo(8));
+            Assert.That(Assert.Throws<BlackPyException>(() => engine.Register(Solid("background:plain", 4, 5, 6)))!
+                .StatusCode, Is.EqualTo(409));
+            engine.Register(Solid("sprite:cat", 255, 255, 255));
+            Assert.That(engine.Query(Scene(Subject()), "subject"), Is.EqualTo(new[] { "#010203" }));
+        }
+
+        [Test]
+        public void MalformedReuseRequestsAreRejectedBeforeChangingTheAssetStore()
+        {
+            var previous = new ColorContactController();
+            var background = Solid("background:plain", 1, 2, 3);
+            previous.Register(background);
+            var digest = Reference("background:plain", background).Digest;
+            var key = "background:plain";
+            var engine = new ColorContactController();
+            foreach (var invalid in new[]
+            {
+                new ColorAssetReuse { Key = "", Width = 1, Height = 1, Digest = digest },
+                new ColorAssetReuse { Key = key, Width = 0, Height = 1, Digest = digest },
+                new ColorAssetReuse { Key = key, Width = 1, Height = 1, MinX = double.NaN, Digest = digest },
+                new ColorAssetReuse { Key = key, Width = 1, Height = 1, Digest = digest[1..] },
+                new ColorAssetReuse { Key = key, Width = 1, Height = 1, Digest = new string('z', 64) },
+            }) Assert.Throws<BlackPyException>(() => engine.Reuse(invalid, previous));
+
+            Assert.That(engine.AssetCount, Is.Zero);
+            Assert.That(engine.ByteCount, Is.Zero);
+        }
+
         private static SpriteState Subject(string id = "subject") => new()
         {
             Id = id, Kind = "cat", Width = 2, Height = 2,
@@ -268,6 +317,12 @@ namespace BlackThunder.BlackPy.Tests
         private static ColorAssetUpload Solid(string key, byte red, byte green, byte blue, byte alpha = 255) => new()
         {
             Key = key, Width = 1, Height = 1, Rgba = new[] { red, green, blue, alpha },
+        };
+
+        private static ColorAssetReuse Reference(string key, ColorAssetUpload source) => new()
+        {
+            Key = key, Width = source.Width, Height = source.Height, MinX = source.MinX, MinY = source.MinY,
+            MaxX = source.MaxX, MaxY = source.MaxY, Digest = Convert.ToHexStringLower(SHA256.HashData(source.Rgba)),
         };
 
         private static ColorAssetUpload CornerMask() => new()

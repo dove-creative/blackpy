@@ -1,11 +1,16 @@
 "use strict";
 
 (() => {
-    function encodeRgba(bytes) {
-        const chunks = [];
-        for (let offset = 0; offset < bytes.length; offset += 32768)
-            chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 32768)));
-        return btoa(chunks.join(""));
+    async function digestRgba(bytes) {
+        // Without Web Crypto the pixels are still uploaded every time; only the reuse is skipped.
+        const subtle = globalThis.crypto?.subtle;
+        if (!subtle) return null;
+        try {
+            const hash = new Uint8Array(await subtle.digest("SHA-256", bytes));
+            return Array.from(hash, value => value.toString(16).padStart(2, "0")).join("");
+        } catch {
+            return null;
+        }
     }
 
     async function decodeImage(blob) {
@@ -26,19 +31,23 @@
         const renderer = options.renderer || window.BlackPySceneRenderer;
         const loadImage = options.decodeImage || decodeImage;
         const releaseUrl = options.releaseUrl || (url => URL.revokeObjectURL(url));
+        const digest = options.digest || digestRgba;
         const images = new Map();
-        const headers = { "Content-Type": "application/json", "X-Playground-Token": token };
         const dispose = () => {
             for (const entry of images.values()) releaseUrl(entry.url);
             images.clear();
         };
 
-        async function post(path, body) {
-            const response = await request(path, { method: "POST", headers, body: JSON.stringify(body) });
+        async function send(path, contentType, body) {
+            const response = await request(path, {
+                method: "POST", headers: { "Content-Type": contentType, "X-Playground-Token": token }, body,
+            });
             const value = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(value.error || "그림을 준비하지 못했어요. 다시 시작해 주세요.");
             return value;
         }
+
+        const post = (path, body) => send(path, "application/json", JSON.stringify(body));
 
         try {
             const manifest = await post("/api/color-assets/prepare", {});
@@ -68,10 +77,16 @@
                 }
 
                 const raster = renderer.rasterizeAsset(asset, image);
-                await post("/api/color-assets/upload", {
-                    preparationId: manifest.preparationId, key: asset.key, ...raster,
-                    rgba: encodeRgba(raster.rgba),
-                });
+                const shape = {
+                    preparationId: manifest.preparationId, key: asset.key, width: raster.width, height: raster.height,
+                    minX: raster.minX, minY: raster.minY, maxX: raster.maxX, maxY: raster.maxY,
+                };
+                // The executor keeps the pixels of the previous run, so unchanged pictures need no upload.
+                const hash = await digest(raster.rgba);
+                if (hash && (await post("/api/color-assets/reuse", { ...shape, digest: hash })).reused === true)
+                    continue;
+                const query = new URLSearchParams(Object.entries(shape).map(([name, value]) => [name, String(value)]));
+                await send(`/api/color-assets/upload?${query}`, "application/octet-stream", raster.rgba);
             }
 
             return { preparationId: manifest.preparationId, project: manifest.project, images, dispose };
@@ -81,7 +96,7 @@
         }
     }
 
-    const api = Object.freeze({ prepare, encodeRgba });
+    const api = Object.freeze({ prepare, digestRgba });
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     else window.BlackPyColorAssets = api;
 })();

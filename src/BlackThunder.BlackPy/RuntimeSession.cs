@@ -37,6 +37,7 @@ namespace BlackThunder.BlackPy
         private ProjectSnapshot? _source;
         private ColorAssetPreparation? _preparation;
         private ColorAssetPreparation? _restartPreparation;
+        private ColorContactController? _runColors;
         private string? _runPreparationId;
         private Dictionary<string, ImageResource>? _runImages;
         private string _status = "ready";
@@ -92,6 +93,14 @@ namespace BlackThunder.BlackPy
                 ?? throw new BlackPyException(400, "그림 준비 번호가 필요합니다.");
             preparation.Upload(asset);
             return true;
+        });
+
+        // The built-in pictures and unchanged project images come back identical on every start.
+        public Task<bool> ReuseColorAssetAsync(ColorAssetReuse asset) => DispatchAsync(() =>
+        {
+            var preparation = FindPreparation(asset.PreparationId)
+                ?? throw new BlackPyException(400, "그림 준비 번호가 필요합니다.");
+            return preparation.Reuse(asset, _runColors);
         });
 
         public Task<ImageResource> GetPreparedImageAsync(string preparationId, string image) => DispatchAsync(() =>
@@ -384,6 +393,7 @@ namespace BlackThunder.BlackPy
             _source = source;
             _runImages = images;
             _runPreparationId = preparation?.Id;
+            if (preparation != null) _runColors = preparation.Colors;
             _preparation = null;
             _scene.BeginRun(_runId);
             _input.BeginRun(_runId);
