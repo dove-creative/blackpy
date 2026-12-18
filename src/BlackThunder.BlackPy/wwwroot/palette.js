@@ -76,6 +76,8 @@
         { category: "math", title: "무작위 정수 · 양끝 포함", rows: rows(value("랜덤(0, 10)")) },
         { category: "math", title: "가로·세로 방향을 각도로", rows: rows(value("각도로(10, 10)")) },
         { category: "sensing", title: "이름", rows: rows(value("이름_가져오기()"), '이름_정하기("새이름")') },
+        { category: "sensing", title: "타입", rows: rows(value("타입_가져오기()"), value('타입_가져오기("고양이")')),
+            note: "타입은 py 파일 이름이에요. 같은 파일을 쓰는 캐릭터와 복제본은 타입이 같고 벽은 \"벽\"이에요. 닿았을 때는 타입_가져오기(상대)로 써요.", },
         { category: "sensing", title: "객체 가져오기", rows: rows(value('객체_가져오기("고양이")')),
             note: '객체_가져오기("블록").깨지기()처럼 그 객체의 파일에 만든 함수를 불러요.', },
         { category: "sensing", title: "위치 가져오기",

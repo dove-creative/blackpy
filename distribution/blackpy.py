@@ -2,6 +2,7 @@
 
 import contextvars
 import math
+from pathlib import PurePath
 import random
 
 
@@ -24,6 +25,7 @@ WALL_NAMES = {
     "left-wall": "왼쪽_벽", "right-wall": "오른쪽_벽",
     "top-wall": "위쪽_벽", "bottom-wall": "아래쪽_벽",
 }
+WALL_TYPE = "벽"
 # 속도 배율 1에서 일반 이동은 초당 200, 일반 회전은 초당 180도로 진행한다.
 MOVE_SPEED = 200
 TURN_SPEED = 180
@@ -72,6 +74,8 @@ class ScriptObject:
         self.id = "background" if is_background else f"actor-{index}"
         self._name = "배경" if is_background else specification["name"]
         self.filename = specification["file"]
+        # The type is the script file name, so actors sharing a file and their clones match.
+        self.type_name = PurePath(self.filename).stem
         self.kind = specification.get("kind", "plain" if is_background else "cat")
         self.costumes = specification.get("costumes") or [{
             "kind": self.kind, "image": specification.get("image"),
@@ -177,6 +181,9 @@ class ScriptObject:
 
     def get_name(self):
         return self.name
+
+    def get_type(self, target=None):
+        return self.type_name if target is None else self.runtime.type_of(target)
 
     def get_position(self, target=None):
         return self.position if target is None else self.runtime.position_of(target)
@@ -708,7 +715,7 @@ class ScriptObject:
             "누른_키들_가져오기": self.runtime.pressed_keys,
             "닿은_객체들_가져오기": self.get_touching_objects,
             "닿은_색들_가져오기": self.get_touching_colors,
-            "이름_가져오기": self.get_name,
+            "이름_가져오기": self.get_name, "타입_가져오기": self.get_type,
             "위치_가져오기": self.get_position, "방향_가져오기": self.get_heading,
             "속도_가져오기": self.get_speed, "속도_정하기": self.set_speed,
             "크기_가져오기": self.get_scale, "가시성_가져오기": self.get_visible,

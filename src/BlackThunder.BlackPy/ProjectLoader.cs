@@ -257,10 +257,12 @@ namespace BlackThunder.BlackPy
         {
             var project = ReadDefinition(directory);
             var sources = new SourceSnapshot[project.Actors.Length + 1];
-            sources[0] = ReadSource(directory, project.Background.File);
+            // Actors that share a file receive the same bytes even if the file changes while reading.
+            var read = new Dictionary<string, SourceSnapshot>(StringComparer.OrdinalIgnoreCase);
+            sources[0] = ReadSource(directory, project.Background.File, read);
 
             for (int i = 0; i < project.Actors.Length; i++)
-                sources[i + 1] = ReadSource(directory, project.Actors[i].File);
+                sources[i + 1] = ReadSource(directory, project.Actors[i].File, read);
 
             return new ProjectSnapshot(project, sources);
         }
@@ -274,9 +276,8 @@ namespace BlackThunder.BlackPy
             if (project.Actors == null || project.Actors.Length > 64)
                 throw Invalid("캐릭터 목록에는 최대 64개까지 넣을 수 있습니다.");
 
-            var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var names = new HashSet<string>(StringComparer.Ordinal) { "배경", "마우스" };
-            ValidateFile(project.Background.File, files);
+            ValidateFile(project.Background.File);
 
             foreach (ActorDefinition actor in project.Actors)
             {
@@ -285,7 +286,10 @@ namespace BlackThunder.BlackPy
                 if (actor.Name == "마우스") throw Invalid("마우스는 위치 조회에 사용하는 이름입니다.");
                 if (IsWallName(actor.Name)) throw Invalid("벽 이름은 무대의 벽을 나타내는 데 사용합니다.");
                 if (!names.Add(actor.Name)) throw Invalid("배경과 캐릭터 이름은 서로 달라야 합니다.");
-                ValidateFile(actor.File, files);
+                ValidateFile(actor.File);
+                // Actors of one type may share a file, but the background keeps its own events.
+                if (string.Equals(actor.File, project.Background.File, StringComparison.OrdinalIgnoreCase))
+                    throw Invalid("배경 파일은 캐릭터와 함께 쓸 수 없습니다. 캐릭터에는 다른 Python 파일을 지정해 주세요.");
                 if (!SceneController.IsActorKind(actor.Kind)) throw Invalid("준비된 캐릭터 모양을 사용해 주세요.");
                 ValidateCostumes(actor.Costumes, actor.Kind, false);
                 ValidateNumber(actor.X, -100000, 100000, "가로 위치");
@@ -346,14 +350,21 @@ namespace BlackThunder.BlackPy
             }
         }
 
-        private static void ValidateFile(string filename, HashSet<string> files)
+        private static void ValidateFile(string filename)
         {
             if (string.IsNullOrWhiteSpace(filename) || filename.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
                 || filename.Contains('/') || filename.Contains('\\') || Path.IsPathRooted(filename)
                 || !string.Equals(Path.GetExtension(filename), ".py", StringComparison.OrdinalIgnoreCase)
                 || filename.Length <= 3)
                 throw Invalid("스크립트는 프로젝트 폴더 바로 아래의 .py 파일 이름으로 지정해 주세요.");
-            if (!files.Add(filename)) throw Invalid("각 배경과 캐릭터에는 서로 다른 Python 파일이 필요합니다.");
+        }
+
+        private static SourceSnapshot ReadSource(string directory, string file, Dictionary<string, SourceSnapshot> read)
+        {
+            if (read.TryGetValue(file, out var cached)) return cached;
+            var source = ReadSource(directory, file);
+            read.Add(file, source);
+            return source;
         }
 
         private static SourceSnapshot ReadSource(string directory, string file)

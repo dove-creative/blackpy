@@ -145,17 +145,37 @@ namespace BlackThunder.BlackPy.Tests
         }
 
         [Test]
-        public void DuplicateNamesAndCaseInsensitiveFilesAreRejected()
+        public void ActorsCanShareOneScriptButNotTheBackgroundScript()
+        {
+            using var project = new ProjectTestDirectory();
+            var shared = Encoding.UTF8.GetBytes("자신.집음 = False\n");
+            File.WriteAllBytes(Path.Combine(project.Path, "cat.py"), shared);
+            project.Definition.Actors = new[]
+            {
+                new ActorDefinition { Name = "고양이1", File = "cat.py" },
+                new ActorDefinition { Name = "고양이2", File = "CAT.py" },
+            };
+            project.SaveDefinition();
+            var snapshot = ProjectLoader.ReadSnapshot(project.Path);
+            Assert.That(snapshot.Sources.Length, Is.EqualTo(3));
+            Assert.That(snapshot.Sources[2], Is.SameAs(snapshot.Sources[1]));
+            Assert.That(Convert.FromBase64String(snapshot.Sources[2].Source), Is.EqualTo(shared));
+
+            project.Definition.Actors[1].File = "배경.PY";
+            project.SaveDefinition();
+            Assert.That(Assert.Throws<BlackPyException>(() => ProjectLoader.ReadDefinition(project.Path))!.Message,
+                Does.Contain("배경 파일은 캐릭터와 함께 쓸 수 없습니다"));
+        }
+
+        [Test]
+        public void DuplicateAndReservedNamesAreRejected()
         {
             using var project = new ProjectTestDirectory();
             project.Definition.Actors = new[]
             {
-                new ActorDefinition { Name = "고양이", File = "cat.py" },
-                new ActorDefinition { Name = "자동차", File = "CAT.py", Kind = "car" },
+                new ActorDefinition { Name = "고양이", File = "고양이.py" },
+                new ActorDefinition { Name = "자동차", File = "car.py", Kind = "car" },
             };
-            project.SaveDefinition();
-            AssertStatus(400, () => ProjectLoader.ReadDefinition(project.Path));
-            project.Definition.Actors[1].File = "car.py";
             project.Definition.Actors[1].Name = "고양이";
             project.SaveDefinition();
             AssertStatus(400, () => ProjectLoader.ReadDefinition(project.Path));

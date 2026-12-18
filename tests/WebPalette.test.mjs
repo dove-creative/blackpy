@@ -25,6 +25,12 @@ test("one common palette exposes all commands and marks actor-only cards", () =>
     assert.equal(lookup.rows[0].code, '객체_가져오기("고양이")');
     assert.equal(lookup.rows[0].kind, "value");
     assert.match(lookup.note, /깨지기/);
+    const type = availableCards("sensing").find(card => card.title === "타입");
+    assert.deepEqual(type.rows.map(row => [row.code, row.kind]), [
+        ["타입_가져오기()", "value"], ['타입_가져오기("고양이")', "value"],
+    ],);
+    assert.ok(!type.actor);
+    assert.match(type.note, /py 파일 이름/);
     assert.ok(codes.includes("def 닿는_중_종료(상대):\n    pass"));
     assert.ok(["위치_가져오기()", "위치_정하기(0, 0)", "위치로_가기(100, 0)",
         "방향_가져오기()", "속도_가져오기()", "크기_가져오기()", "가시성_가져오기()", "속도_변경(1)", "가시성_설정(True)",

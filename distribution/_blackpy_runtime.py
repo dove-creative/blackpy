@@ -19,7 +19,7 @@ import unicodedata
 from urllib.parse import urlencode, urlsplit
 
 from blackpy import (
-    CURRENT_OBJECT, EXECUTION, LIFECYCLE_HANDLER, MOVEMENT, STOP_HANDLER, WALL_NAMES,
+    CURRENT_OBJECT, EXECUTION, LIFECYCLE_HANDLER, MOVEMENT, STOP_HANDLER, WALL_NAMES, WALL_TYPE,
     ScriptObject, number,
 )
 from _blackpy_compiler import compile_script
@@ -147,6 +147,8 @@ class ProjectRuntime:
         self.background = self.objects[0]
         self.actors = self.objects[1:]
         self.by_name = {obj.name: obj for obj in self.objects}
+        # Contact events can name an object that was deleted or renamed before the handler ran.
+        self.known_types = {obj.name: obj.type_name for obj in self.objects}
         self.object_references = {obj.id: ObjectReference(obj) for obj in self.objects}
         if len(self.by_name) != len(self.objects):
             raise ValueError("캐릭터 이름은 서로 다르게 정해 주세요.")
@@ -213,14 +215,18 @@ class ProjectRuntime:
             source_map[Path(filename).name.casefold()] = (filename, source)
             linecache.cache[filename] = (len(source_bytes), None, source.splitlines(True), filename)
 
-        # Compile every file before running any initialization or event.
+        # Compile every file once before running any initialization or event.
+        compiled = {}
         prepared = []
         for obj in self.objects:
+            key = Path(obj.filename).name.casefold()
             try:
-                filename, source = source_map[Path(obj.filename).name.casefold()]
+                filename, source = source_map[key]
             except KeyError as error:
                 raise ValueError(f"{obj.filename} 파일의 실행본이 없어요.") from error
-            prepared.append((obj, filename, source, compile_script(source, filename)))
+            if key not in compiled:
+                compiled[key] = compile_script(source, filename)
+            prepared.append((obj, filename, source, compiled[key]))
 
         for obj, filename, source, code in prepared:
             namespace = {
@@ -236,6 +242,9 @@ class ProjectRuntime:
             }
             obj.namespace = namespace
             obj.filename = filename
+            # Actors that name one file with different letter case still share one type.
+            obj.type_name = Path(filename).stem
+            self.known_types[obj.name] = obj.type_name
             context = EXECUTION.set((False, 0.0))
             try:
                 initialization = eval(code, namespace, namespace)
@@ -325,6 +334,7 @@ class ProjectRuntime:
         script_type = type(f"Script_clone_{self.clone_sequence}", (ScriptObject,), {})
         obj = script_type(self, specification, self.clone_sequence)
         obj.id = f"clone-{self.clone_sequence}"
+        obj.type_name = source.type_name
         obj.costumes = [costume.copy() for costume in source.costumes]
         obj.costume_index, obj.kind, obj.image = source.costume_index, source.kind, source.image
         obj._mirrored = source._mirrored
@@ -361,6 +371,7 @@ class ProjectRuntime:
         self.objects.append(obj)
         self.actors.append(obj)
         self.by_name[obj.name] = obj
+        self.known_types[obj.name] = obj.type_name
         reference = ObjectReference(obj)
         self.object_references[obj.id] = reference
         self.contacts[obj.id] = set()
@@ -867,6 +878,16 @@ class ProjectRuntime:
         del self.by_name[actor.name]
         actor._name = name
         self.by_name[name] = actor
+        self.known_types[name] = actor.type_name
+
+    def type_of(self, name):
+        if name in WALL_NAMES.values():
+            return WALL_TYPE
+        if isinstance(name, str) and name in self.by_name:
+            return self.by_name[name].type_name
+        if isinstance(name, str) and name in self.known_types:
+            return self.known_types[name]
+        raise ValueError(f"'{name}' 이름의 객체가 없어요.")
 
     def position_of(self, name):
         if name == "마우스":
