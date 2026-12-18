@@ -3,11 +3,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$commit = '853b21ddea1cb18c5cfffc6e94bf6d01d5d4bfe3'
-$version = '0.1.1'
+$commit = 'cb9ab7baa5b24bd56a3cd3991a51098bd64e39da'
+$version = '0.1.2'
 $toolRoot = Split-Path -Parent $PSScriptRoot
 $feed = Join-Path $toolRoot 'packages'
-$package = Join-Path $feed "UniEngine.$version.nupkg"
+$package = Join-Path $feed "BlackThunder.UniEngine.$version.nupkg"
 if (Test-Path -LiteralPath $package) {
     throw 'The pinned package already exists. Verify packages/source-manifest.json instead of replacing it.'
 }
@@ -42,7 +42,7 @@ $manifest = [ordered]@{
     commit = $commit
     framework = 'netstandard2.1'
     packages = @(
-        [ordered]@{ id = 'UniEngine'; version = $version;
+        [ordered]@{ id = 'BlackThunder.UniEngine'; version = $version;
             file = [IO.Path]::GetFileName($package); sha256 = (Get-FileHash -LiteralPath $package).Hash },
         [ordered]@{ id = 'BlackThunder.BlackboxSystem'; version = '0.2.1';
             repository = 'https://github.com/dove-creative/blackbox-system';

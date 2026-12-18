@@ -1,14 +1,14 @@
 {
   "repository": "https://github.com/dove-creative/uniengine",
   "branch": "main",
-  "commit": "853b21ddea1cb18c5cfffc6e94bf6d01d5d4bfe3",
+  "commit": "cb9ab7baa5b24bd56a3cd3991a51098bd64e39da",
   "framework": "netstandard2.1",
   "packages": [
     {
-      "id": "UniEngine",
-      "version": "0.1.1",
-      "file": "UniEngine.0.1.1.nupkg",
-      "sha256": "970FDE703B3B15D4A11A2105BD4183CFE5AC50647051B4ABF35B4FE73D63883A"
+      "id": "BlackThunder.UniEngine",
+      "version": "0.1.2",
+      "file": "BlackThunder.UniEngine.0.1.2.nupkg",
+      "sha256": "69038A003E9940C15B0CA9DA55FD5929771D63B0EC047F0C09E59CD96A5B957E"
     },
     {
       "id": "BlackThunder.BlackboxSystem",

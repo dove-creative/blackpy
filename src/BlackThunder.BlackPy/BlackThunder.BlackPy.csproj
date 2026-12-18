@@ -8,7 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Box2D.NET" Version="3.1.654" />
-    <PackageReference Include="UniEngine" Version="0.1.1" />
+    <PackageReference Include="BlackThunder.UniEngine" Version="0.1.2" />
     <PackageReference Include="BlackThunder.BlackboxSystem" Version="0.2.1" />
     <Content Update="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../distribution/_blackpy*.py" Link="%(Filename)%(Extension)"
