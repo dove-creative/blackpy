@@ -46,7 +46,7 @@
                         <canvas id="stage" width="800" height="600" role="application" tabindex="0"
                                 aria-label="캐릭터를 움직이는 무대. 가운데가 원점이고 오른쪽과 위쪽이 양수입니다."
                                 aria-describedby="input-hint scene-message position-report">
-                            Python 출력과 오류는 무대 아래 콘솔에서 확인해요.
+                            Python 출력과 경고, 오류는 무대 아래 콘솔에서 확인해요.
                         </canvas>
                     </div>
                     <p id="input-hint" class="input-hint">시작하면 바로 키보드로 놀 수 있어요.</p>
@@ -55,9 +55,9 @@
                 </section>
                 <section class="panel output-panel" aria-labelledby="output-title">
                     <div class="panel-heading"><h2 id="output-title">콘솔</h2><span class="output-icon">&gt;_</span></div>
-                    <div class="console-area" tabindex="0" role="region" aria-label="Python 출력과 오류 콘솔">
+                    <div class="console-area" tabindex="0" role="region" aria-label="Python 출력과 경고, 오류 콘솔">
                         <p id="output-placeholder" class="output-placeholder">
-                            <code>print()</code>로 쓴 말과 오류가 여기에 나와요.
+                            <code>print()</code>로 쓴 말과 경고, 오류가 여기에 나와요.
                         </p>
                         <div id="output-lines"></div>
                         <form id="display-input-form" class="text-input-form" aria-label="디스플레이 변수 연결" hidden>

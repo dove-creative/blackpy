@@ -656,7 +656,9 @@ class ScriptObject:
     def stop_project(self):
         self.runtime.request_stop()
 
-    def say(self, *messages, 시간=UNSET):
+    def say(self, *messages, 시간=UNSET, 기다리기=True):
+        if not isinstance(기다리기, bool):
+            raise TypeError("말하기의 기다리기에는 True 또는 False를 넣어 주세요.")
         message = " ".join(str(part) for part in messages)
         if len(message) > 200:
             raise ValueError("말하기는 200자까지 사용할 수 있어요.")
@@ -664,7 +666,7 @@ class ScriptObject:
             self.set_speech(message)
             return None
         duration = number(DEFAULT_SPEECH_SECONDS if 시간 is UNSET else 시간, "말하기 시간", 0, 3600)
-        if not message:
+        if not message or (not 기다리기 and duration == 0):
             self.set_speech("")
             return None
         continuous = EXECUTION.get()[0]
@@ -673,8 +675,7 @@ class ScriptObject:
             # 시간을 정하지 않은 '중' 이벤트의 말은 누르기·클릭·닿기가 이어지는 동안만 보인다.
             self.set_speech(message, hold=hold)
             return None
-        if not self.runtime.initialized or continuous:
-            # 파일 초기화와 매 프레임의 '중' 이벤트는 기다리지 않고 지울 시각만 정한다.
+        if not 기다리기 or not self.runtime.initialized or continuous:
             self.set_speech(message, duration)
             return None
         return self.say_for(message, duration)

@@ -19,6 +19,7 @@ test("one common palette exposes all commands and marks actor-only cards", () =>
     assert.ok(codes.includes("def 자신_클릭():\n    pass"));
     assert.ok(codes.includes("def 키_누름_끝(누른_키):\n    pass"));
     assert.ok(codes.includes('방송하기("성공")'));
+    assert.ok(codes.includes('말하기("안녕!", 시간=3, 기다리기=False)'));
     assert.ok(codes.includes("def 방송_받았을_때(방송):\n    pass"));
     const lookup = availableCards("sensing").find(card => card.title === "객체 가져오기");
     assert.equal(lookup.rows[0].code, '객체_가져오기("고양이")');
@@ -40,13 +41,15 @@ test("one common palette exposes all commands and marks actor-only cards", () =>
 
 test("variables expose local and shared data alongside both input forms", () => {
     const variables = availableCards("variables");
-    assert.deepEqual(variables.map(card => card.title), ["질문하고 값 입력받기", "자신의 변수", "전역 변수"]);
+    assert.deepEqual(variables.map(card => card.title), ["질문하고 값 입력받기", "자신의 변수", "다른 객체의 변수", "전역 변수"]);
     assert.deepEqual(variables[0].rows.map(row => [row.code, row.kind]), [
         ['값 = int(input("값 입력"))', "command"], ['값 = input("값 입력")', "command"],
     ],);
     assert.ok(variables.every(card => !card.actor));
     assert.deepEqual(variables[1].rows.map(row => row.code), ["자신.점수 = 0", "자신.점수", "자신.점수 += 1"]);
-    assert.deepEqual(variables[2].rows.map(row => row.code), ["전역.점수 = 0", "전역.점수", "전역.점수 += 1"]);
+    assert.deepEqual(variables[2].rows.map(row => row.code), ['상어 = 객체_가져오기("상어")', "상어.점수", "상어.점수 += 1"]);
+    assert.equal(variables[2].rows[1].kind, "value");
+    assert.deepEqual(variables[3].rows.map(row => row.code), ["전역.점수 = 0", "전역.점수", "전역.점수 += 1"]);
     const keys = availableCards("events").flatMap(card => card.rows)
         .find(row => row.code === "누른_키들_가져오기()");
     assert.equal(keys?.kind, "value");

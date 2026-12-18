@@ -1,6 +1,8 @@
 """파일별 코드, 이벤트 전환, 프레임 호출과 오류 위치를 검증합니다."""
 
 import asyncio
+from contextlib import redirect_stdout
+from io import StringIO
 import linecache
 import traceback
 import unittest
@@ -43,6 +45,62 @@ class ScriptTests(unittest.IsolatedAsyncioTestCase):
         await tick(runtime, events=[{"kind": "reset"}])
         self.assertEqual(read_keys(), [])
         self.assertEqual(previous, ["a", "스페이스"])
+
+    async def test_duplicate_event_warns_once_and_only_last_definition_runs(self):
+        output = StringIO()
+        with redirect_stdout(output):
+            runtime = await self.prepare(
+                'def 시작했을_때():\n    자신.결과 = "처음"\n\n'
+                'def 시작했을_때():\n    자신.결과 = "마지막"\n',
+            )
+            runtime.start()
+            await settle()
+            clone = runtime.actors[0].clone()
+            await settle()
+        self.assertEqual(output.getvalue().count("경고"), 1)
+        self.assertIn("고양이.py 4번째 줄", output.getvalue())
+        self.assertIn("'시작했을_때' 함수가 1번째 줄에도 있어요.", output.getvalue())
+        self.assertNotIn("test-source", output.getvalue())
+        self.assertEqual(runtime.object_of("고양이").결과, "마지막")
+        self.assertEqual(clone.결과, "마지막")
+        self.assertIsNone(runtime.error)
+
+    async def test_duplicate_helpers_are_grouped_by_name_regardless_of_parameters(self):
+        output = StringIO()
+        with redirect_stdout(output):
+            runtime = await self.prepare(background_source=(
+                'def 계산(): return 0\n'
+                'def 인사(): return "처음"\n'
+                'def 계산(값): return 값\n'
+                'def 계산(가, 나): return 가 + 나\n'
+                'def 인사(): return "마지막"\n'
+            ))
+        warning = output.getvalue()
+        self.assertEqual(warning.count("경고"), 2)
+        self.assertIn("배경.py 4번째 줄\n'계산' 함수가 1번째 줄, 3번째 줄에도 있어요.", warning)
+        self.assertIn("배경.py 5번째 줄\n'인사' 함수가 2번째 줄에도 있어요.", warning)
+        self.assertEqual(await runtime.object_of("배경").계산(2, 3), 5)
+        self.assertEqual(await runtime.object_of("배경").인사(), "마지막")
+
+    async def test_same_names_in_separate_files_or_nested_scopes_do_not_warn(self):
+        source = (
+            '# def 시작했을_때():\n'
+            '예시 = "def 인사(): pass"\n'
+            'def 인사(): pass\n'
+            'def 시작했을_때():\n    def 인사(): pass\n'
+            'if True:\n    def 인사(): pass\n'
+        )
+        output = StringIO()
+        with redirect_stdout(output):
+            await self.prepare(source, background_source=source, other_source=source)
+        self.assertEqual(output.getvalue(), "")
+
+    async def test_duplicate_warning_does_not_hide_an_invalid_event_signature(self):
+        output = StringIO()
+        with redirect_stdout(output), self.assertRaises(SyntaxError) as error:
+            await self.prepare('def 시작했을_때(): pass\ndef 시작했을_때(값): pass\n')
+        self.assertIn("고양이.py 2번째 줄", output.getvalue())
+        self.assertEqual(error.exception.lineno, 2)
 
     async def test_file_states_and_plain_globals_are_isolated(self):
         runtime = await self.prepare(

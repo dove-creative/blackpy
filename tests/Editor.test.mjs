@@ -96,15 +96,16 @@ test("implicit commands are recognized while misspellings and wrong argument typ
         + '    멈추기()\n'
         + "    객체_가져오기(\"고양이\").인사하기()\n"
         + 'def 키_누름(누른_키):\n    말하기(누른_키, "키를 눌렀구나!")\n'
-        + '    말하기("점수", 3, True, None, 시간=0.5)\n    말하기()\n'
+        + '    말하기("점수", 3, True, None, 시간=0.5, 기다리기=False)\n    말하기()\n'
         + 'def 멈췄을_때():\n    말하기("끝", 시간=None)\n',);
     const valid = analyze(directory);
     assert.equal(valid.summary.errorCount, 0, JSON.stringify(valid.generalDiagnostics));
     assert.equal(valid.summary.warningCount, 0, JSON.stringify(valid.generalDiagnostics));
     await writeFile(path.join(directory, "test.py"),
-        'def 시작했을_때():\n    말하가("오타")\n    말하기("키", 시간="1")\n    말하기("키", 없는_옵션=1)\n',);
+        'def 시작했을_때():\n    말하가("오타")\n    말하기("키", 시간="1")\n' +
+        '    말하기("키", 없는_옵션=1)\n    말하기("키", 기다리기="False")\n',);
     const invalid = analyze(directory);
-    assert.equal(invalid.summary.errorCount, 3, JSON.stringify(invalid.generalDiagnostics));
+    assert.equal(invalid.summary.errorCount, 4, JSON.stringify(invalid.generalDiagnostics));
     assert.ok(invalid.generalDiagnostics.some(item => item.rule === "reportUndefinedVariable"));
     assert.ok(invalid.generalDiagnostics.some(item => item.rule === "reportArgumentType"));
 },);
@@ -226,7 +227,9 @@ test("actor and stage variables work without global while ordinary scope errors 
     await writeFile(filename, [
         "자신.점수 = 0", "전역.점수 = 0", "", "def 자신_클릭():",
         "    자신.점수 += 1", "    전역.점수 += 1", "    자신.목록 = [전역.점수]",
-        "    자신.목록.append(자신.점수)", "    print(자신.목록, 전역.점수)", "",
+        "    자신.목록.append(자신.점수)", "    print(자신.목록, 전역.점수)",
+        '    상어 = 객체_가져오기("상어")', "    상어.점수 = 1", "    상어.점수 += 1",
+        "    결과: int = 상어.점수", "    상어.점수_표시()", "    print(결과)", "",
     ].join("\n"));
     const valid = analyze(directory);
     assert.equal(valid.summary.filesAnalyzed > 0, true);

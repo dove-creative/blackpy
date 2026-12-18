@@ -28,7 +28,7 @@ class VariableNamespaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runtime.message, '3')
         self.assertEqual(runtime.global_variables.점수, 3)
 
-    async def test_actor_variables_are_private_and_persist_between_events(self):
+    async def test_actor_variables_are_per_object_and_persist_between_events(self):
         source = ('자신.점수 = 0\n'
                   'def 자신_클릭():\n    자신.점수 += 1\n'
                   'def 점수_읽기():\n    return 자신.점수\n')
@@ -43,6 +43,79 @@ class VariableNamespaceTests(unittest.IsolatedAsyncioTestCase):
         await actor.set_active(False)
         await actor.set_active(True)
         self.assertEqual(actor.namespace['자신'].점수, 2)
+
+    async def test_reference_updates_the_owners_variables_including_background(self):
+        runtime = await self.prepare(
+            '자신.점수 = 0\n자신.목록 = []\n'
+            'def 확인():\n    return 자신.점수, 자신.목록\n',
+            background_source='자신.점수 = 1\n전역.점수 = 100\n',
+            other_source=(
+                '자신.점수 = 2\n고양이 = 객체_가져오기("고양이")\n'
+                'def 시작했을_때():\n'
+                '    고양이.점수 = 5\n    고양이.점수 += 자신.점수\n'
+                '    고양이.목록.append(고양이.점수)\n'
+                '    객체_가져오기("배경").점수 += 고양이.점수\n'
+            ),
+        )
+        await runtime.actors[1].handlers['시작했을_때']()
+        self.assertEqual(await runtime.object_of('고양이').확인(), (7, [7]))
+        self.assertEqual(runtime.object_of('자동차').점수, 2)
+        self.assertEqual(runtime.background.namespace['자신'].점수, 8)
+        self.assertEqual(runtime.global_variables.점수, 100)
+
+    async def test_reference_exposes_only_existing_object_variables(self):
+        runtime = await self.prepare(
+            'from math import sqrt\n일반 = 1\n전역.공용 = 2\n자신.점수 = None\n'
+        )
+        reference = runtime.object_of('고양이')
+        self.assertIsNone(reference.점수)
+        reference.점수 = 4
+        self.assertEqual(runtime.actors[0].namespace['자신'].점수, 4)
+        with self.assertRaises(AttributeError):
+            del reference.점수
+        del runtime.actors[0].namespace['자신'].점수
+        for name in ('점수', '일반', '공용', '전역', '자신', 'sqrt', '말하기', 'runtime', 'namespace'):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(AttributeError, name):
+                    getattr(reference, name)
+                with self.assertRaisesRegex(AttributeError, name):
+                    setattr(reference, name, 10)
+        self.assertEqual(vars(runtime.actors[0].namespace['자신']), {})
+
+    async def test_reference_keeps_methods_callable_when_variable_names_collide(self):
+        runtime = await self.prepare(
+            '자신.확인 = 1\n자신.복제하기 = 2\n'
+            'def 확인():\n    return 자신.확인, 자신.복제하기\n'
+        )
+        reference = runtime.object_of('고양이')
+        for name in ('확인', '복제하기', '삭제하기', '_object'):
+            with self.subTest(name=name), self.assertRaisesRegex(AttributeError, name):
+                setattr(reference, name, 3)
+        self.assertEqual(await reference.확인(), (1, 2))
+        self.assertTrue(callable(reference.복제하기))
+
+    async def test_reference_follows_rename_inactivity_and_clone_but_not_deletion(self):
+        runtime = await self.prepare('자신.점수 = 4\n자신.목록 = [1]\n')
+        actor = runtime.actors[0]
+        original = runtime.object_of('고양이')
+        runtime.rename(actor, '상어')
+        await actor.set_active(False)
+        original.점수 += 1
+        self.assertEqual(runtime.object_of('상어').점수, 5)
+        clone = original.복제하기()
+        clone.점수 += 2
+        clone.목록.append(2)
+        self.assertEqual((original.점수, original.목록), (5, [1]))
+        self.assertEqual((clone.점수, clone.목록), (7, [1, 2]))
+        await clone.삭제하기()
+        with self.assertRaises(ReferenceError):
+            _ = clone.점수
+        with self.assertRaises(ReferenceError):
+            clone.점수 = 1
+
+    async def test_reference_before_target_initialization_reports_missing_variable(self):
+        with self.assertRaisesRegex(AttributeError, '고양이.*점수'):
+            await self.prepare('자신.점수 = 0\n', background_source='값 = 객체_가져오기("고양이").점수\n')
 
     async def test_plain_globals_are_file_local_and_follow_python_scope(self):
         runtime = await self.prepare(
@@ -144,8 +217,13 @@ class VariableNamespaceTests(unittest.IsolatedAsyncioTestCase):
     async def test_user_variables_do_not_control_engine_state(self):
         runtime = await self.prepare('자신.위치 = (1, 2)\n자신.크기 = 3\n전역.속도 = 8\n')
         actor = runtime.actors[0]
+        reference = runtime.object_of('고양이')
+        self.assertEqual(reference.위치, (1, 2))
+        reference.위치 = (5, 6)
+        reference.크기 += 1
         self.assertEqual((actor.position, actor.scale, actor.speed), ((0, 0), 1, 1))
-        self.assertEqual(actor.namespace['자신'].위치, (1, 2))
+        self.assertEqual(actor.namespace['자신'].위치, (5, 6))
+        self.assertEqual(actor.namespace['자신'].크기, 4)
 
     async def test_global_declaration_after_use_is_still_invalid(self):
         with self.assertRaises(SyntaxError):

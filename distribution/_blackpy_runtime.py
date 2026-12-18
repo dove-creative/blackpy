@@ -56,12 +56,12 @@ def script_allowed(obj):
 
 
 class ObjectReference:
-    """Expose functions defined in one object's script without exposing its runtime."""
+    """Expose one script's functions and existing object variables."""
 
     __slots__ = ("_object",)
 
     def __init__(self, obj):
-        self._object = obj
+        object.__setattr__(self, "_object", obj)
 
     def __deepcopy__(self, memo):
         # References keep their identity even after their target is deleted.
@@ -84,17 +84,44 @@ class ObjectReference:
 
     def __getattr__(self, name):
         obj = self._object
-        if obj.deleted:
-            raise ReferenceError("이미 삭제된 객체예요.")
-        function = obj.namespace.get(name)
-        if (name.startswith("_") or not inspect.isfunction(function)
-                or function.__globals__ is not obj.namespace):
-            raise AttributeError(f"'{obj.name}' 객체에 '{name}' 함수가 없어요.")
+        function = _script_function(obj, name)
+        if function is None:
+            return _object_variables(obj, name)[name]
 
         async def call(*args, **kwargs):
             return await obj.runtime.call_object(obj, function, args, kwargs)
 
         return call
+
+    def __setattr__(self, name, value):
+        obj = self._object
+        if _script_function(obj, name) is not None or hasattr(type(self), name):
+            raise AttributeError(f"'{name}'은 객체에서 이미 쓰는 이름이에요. 다른 변수 이름을 사용해 주세요.")
+        _object_variables(obj, name)[name] = value
+
+    def __delattr__(self, name):
+        raise AttributeError("객체 변수는 그 객체의 파일에서 자신으로 지워 주세요.")
+
+
+def _script_function(obj, name):
+    if obj.deleted:
+        raise ReferenceError("이미 삭제된 객체예요.")
+    function = obj.namespace.get(name)
+    if (not name.startswith("_") and inspect.isfunction(function)
+            and function.__globals__ is obj.namespace):
+        return function
+    return None
+
+
+def _object_variables(obj, name):
+    # A reference can exist before the target file has been initialized.
+    variables = obj.namespace.get("자신")
+    if variables is None or name not in vars(variables):
+        raise AttributeError(
+            f"'{obj.name}' 객체에 '{name}' 변수나 함수가 없어요. "
+            f"변수라면 '{obj.name}'에서 자신.{name}에 먼저 값을 넣어 주세요."
+        )
+    return vars(variables)
 
 
 class ProjectRuntime:

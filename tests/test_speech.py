@@ -46,6 +46,69 @@ class SpeechTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(runtime.timers)
                 self.assertIsNone(runtime.error)
 
+    async def test_nonblocking_speech_expires_even_when_the_caller_finishes(self):
+        for background in (False, True):
+            with self.subTest(background=background):
+                runtime, target = await self.prepare(
+                    '기록 = []\n'
+                    'def 시작했을_때():\n'
+                    '    말하기("점수", 3, 시간=1.5, 기다리기=False)\n'
+                    '    기록.append("끝")\n',
+                    background,
+                )
+                runtime.start()
+                await settle()
+                self.assertEqual(target.namespace["기록"], ["끝"])
+                self.assertFalse(runtime.timers)
+                self.assertFalse(runtime.finish_if_idle())
+                await tick(runtime, 1.49)
+                self.assertEqual(self.displayed(runtime, target), "점수 3")
+                await tick(runtime, 0.01)
+                self.assertEqual(self.displayed(runtime, target), "")
+                self.assertFalse(runtime.speech_pending)
+                self.assertIsNone(runtime.error)
+
+    async def test_nonblocking_speech_replaces_a_waiting_message(self):
+        runtime, target = await self.prepare(
+            'def 시작했을_때():\n    말하기("처음", 시간=0.5, 기다리기=True)\n'
+            'def 자신_클릭():\n    말하기("다음", 기다리기=False)\n',
+        )
+        runtime.start()
+        await settle()
+        self.assertTrue(runtime.timers)
+        await tick(runtime, 0.25)
+        runtime.dispatch(target, "자신_클릭")
+        await settle()
+        await tick(runtime, 0.99)
+        self.assertEqual(target.speech, "다음")
+        await tick(runtime, 0.01)
+        self.assertEqual(target.speech, "")
+        self.assertIsNone(runtime.error)
+
+    async def test_nonblocking_speech_can_be_replaced_or_cleared(self):
+        runtime, target = await self.prepare()
+        target.say("처음", 기다리기=False)
+        target.say("계속", 시간=None, 기다리기=False)
+        await tick(runtime, 2)
+        self.assertEqual(target.speech, "계속")
+        target.say("잠깐", 시간=0, 기다리기=False)
+        self.assertEqual(target.speech, "")
+        self.assertFalse(runtime.speech_pending)
+        target.say("다시", 기다리기=False)
+        target.say()
+        self.assertEqual(target.speech, "")
+        self.assertFalse(runtime.speech_pending)
+
+    async def test_wait_flag_requires_a_boolean_before_changing_speech(self):
+        runtime, target = await self.prepare()
+        target.say("유지", 시간=None)
+        for value in (0, 1, None, "False"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(TypeError, "기다리기"):
+                    target.say("변경", 시간=None, 기다리기=value)
+                self.assertEqual(target.speech, "유지")
+                self.assertFalse(runtime.speech_pending)
+
     async def test_key_speech_clears_before_next_statement(self):
         source = (
             "기록 = []\n"

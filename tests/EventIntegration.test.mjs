@@ -75,6 +75,22 @@ test("stage globals connect two actors and reset on restart", async () => {
     assert.equal(host.state.error, null);
 });
 
+test("object references change only the named actor's score and reset on restart", async () => {
+    await host.write(
+        '자신.점수 = 0\n\ndef 점수_표시():\n    말하기(자신.점수, 시간=None)\n',
+        '자신.점수 = 2\ndef 시작했을_때():\n    대상 = 객체_가져오기("고양이")\n' +
+        '    대상.점수 += 자신.점수\n    대상.점수_표시()\n    print("SCORES", 대상.점수, 자신.점수, 전역.점수)\n',
+        '전역.점수 = 10\n',
+    );
+    for (const action of ["/api/run", "/api/restart"]) {
+        await host.run(action);
+        await host.done();
+        assert.equal(host.state.status, "completed", host.text());
+        assert.equal(host.sprite().speech, "2");
+        assert.match(host.text(), /SCORES 2 2 10/);
+    }
+});
+
 test("a start loop moves in 0.1 steps until space is held", async () => {
     await host.write('def 시작했을_때():\n    while True:\n        앞으로(0.1)\n' +
         '        if "스페이스" in 누른_키들_가져오기():\n            break\n    말하기("문이 열립니다!", 시간=None)\n',);
@@ -130,6 +146,28 @@ test("held speech stays while the key is held and clears when it is released", a
     assert.equal(host.state.error, null);
 },);
 
+test("duplicate functions warn in the console without stopping the run and clear after a fix", async () => {
+    const last = 'def 시작했을_때():\n    print("LAST_EVENT")\n';
+    await host.write('def 시작했을_때():\n    print("FIRST_EVENT")\n\n' + last,
+        'def 시작했을_때():\n    print("OTHER_ACTOR")\n',);
+    await host.run();
+    const result = await host.done();
+    assert.equal(result.status, "completed", host.text());
+    assert.equal(result.error, null);
+    assert.match(host.text(), /경고 · 고양이\.py 4번째 줄\n'시작했을_때' 함수가 1번째 줄에도 있어요/);
+    assert.match(host.text(), /한 함수로 합쳐 보세요/);
+    assert.doesNotMatch(host.text(), /FIRST_EVENT|자동차\.py/);
+    assert.match(host.text(), /LAST_EVENT/);
+    assert.match(host.text(), /OTHER_ACTOR/);
+    assert.ok(result.output.every(line => line.stream === "stdout"));
+
+    await host.write(last);
+    await host.run("/api/restart");
+    assert.equal((await host.done()).status, "completed");
+    assert.match(host.text(), /LAST_EVENT/);
+    assert.doesNotMatch(host.text(), /경고/);
+},);
+
 test("top-level commands are skipped while assignments and events run", async () => {
     await host.write("초기_설정 = 위치_정하기((40, 50))\n말하기(\"함수 밖\", 시간=None)\n앞으로(100)\nprint(\"TOP_LEVEL\")\n" +
         'def 시작했을_때():\n    print("START_RAN")\n    말하기("시작", 시간=None)\n',);
@@ -168,6 +206,17 @@ test("timed speech accepts mixed values, waits for its caller and leaves other a
     assert.equal(host.state.scene.message, "");
     assert.ok(Math.abs(host.sprite("자동차").x - 250) < 0.01);
     assert.match(host.text(), /SPEECH_DONE/);
+},);
+
+test("a broadcast handler can show the final speech and immediately stop the stage", async () => {
+    await host.write('def 방송_받았을_때(방송):\n    말하기(방송, 기다리기=False)\n' +
+        '    멈추기()\n    print("AFTER_STOP")\n', "",
+        'def 시작했을_때():\n    방송하기("성공")\n    기다리기(0.5)\n    방송하기("실패")\n',);
+    await host.run();
+    await host.done();
+    assert.equal(host.state.status, "completed", host.text());
+    assert.equal(host.sprite().speech, "성공");
+    assert.doesNotMatch(host.text(), /AFTER_STOP/);
 },);
 
 test("held keys combine, releasing one keeps the other moving, and release ends new calls", async () => {

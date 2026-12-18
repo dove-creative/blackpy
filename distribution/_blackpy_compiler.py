@@ -1,6 +1,7 @@
 """일반 Python 문법을 캐릭터의 협력 실행 코드로 연결합니다."""
 
 import ast
+from pathlib import Path
 
 
 # Statements kept outside functions. Commands and control flow at the top level
@@ -135,9 +136,28 @@ class ScriptTransformer(ast.NodeTransformer):
         return self.visit_Import(node)
 
 
+def warn_duplicate_functions(body, filename):
+    definitions = {}
+    for node in body:
+        if isinstance(node, ast.FunctionDef):
+            definitions.setdefault(node.name, []).append(node.lineno)
+
+    for name, lines in definitions.items():
+        if len(lines) < 2:
+            continue
+        earlier = ", ".join(f"{line}번째 줄" for line in lines[:-1])
+        print(
+            f"⚠️ 경고 · {Path(filename).name} {lines[-1]}번째 줄\n"
+            f"'{name}' 함수가 {earlier}에도 있어요.\n"
+            "마지막에 쓴 함수만 실행돼요. 내용을 한 함수로 합쳐 보세요.",
+            flush=True,
+        )
+
+
 def compile_script(source, filename):
     tree = ast.parse(source, filename=filename)
     tree.body = [node for node in tree.body if isinstance(node, TOP_LEVEL_STATEMENTS)]
+    warn_duplicate_functions(tree.body, filename)
     tree = ScriptTransformer(source, filename).visit(tree)
     ast.fix_missing_locations(tree)
     return compile(tree, filename, "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
