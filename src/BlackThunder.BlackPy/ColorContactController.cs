@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Security.Cryptography;
 
 namespace BlackThunder.BlackPy
 {
@@ -17,6 +18,20 @@ namespace BlackThunder.BlackPy
         public double MaxX { get; set; } = 0.5;
         public double MaxY { get; set; } = 0.5;
         public byte[] Rgba { get; set; } = Array.Empty<byte>();
+    }
+
+    /// <summary>Names a raster by its SHA-256 pixel digest so a later preparation can skip the upload.</summary>
+    public class ColorAssetReuse
+    {
+        public string PreparationId { get; set; } = "";
+        public string Key { get; set; } = "";
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public double MinX { get; set; } = -0.5;
+        public double MinY { get; set; } = -0.5;
+        public double MaxX { get; set; } = 0.5;
+        public double MaxY { get; set; } = 0.5;
+        public string Digest { get; set; } = "";
     }
 
     /// <summary>Samples prepared picture pixels on the simulation thread, independently of browser rendering.</summary>
@@ -35,7 +50,9 @@ namespace BlackThunder.BlackPy
         private const int StageWidth = 800;
         private const int StageHeight = 600;
         private readonly Dictionary<string, Raster> _assets = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Raster> _identities = new(StringComparer.Ordinal);
 
+        // Rasters are immutable after construction, so several preparations may share one instance.
         private sealed class Raster
         {
             public readonly int Width;
@@ -45,6 +62,7 @@ namespace BlackThunder.BlackPy
             public readonly double MaxX;
             public readonly double MaxY;
             public readonly byte[] Rgba;
+            public readonly string Identity;
 
             public Raster(ColorAssetUpload source)
             {
@@ -55,11 +73,9 @@ namespace BlackThunder.BlackPy
                 MaxX = source.MaxX;
                 MaxY = source.MaxY;
                 Rgba = (byte[])source.Rgba.Clone();
+                Identity = ColorContactController.Identity(Convert.ToHexStringLower(SHA256.HashData(Rgba)),
+                    Width, Height, MinX, MinY, MaxX, MaxY);
             }
-
-            public bool Matches(ColorAssetUpload source) => Width == source.Width && Height == source.Height
-                && MinX == source.MinX && MinY == source.MinY && MaxX == source.MaxX && MaxY == source.MaxY
-                && Rgba.AsSpan().SequenceEqual(source.Rgba);
 
             public Pixel Sample(double x, double y, double red, double green, double blue, double hue)
             {
@@ -245,31 +261,75 @@ namespace BlackThunder.BlackPy
 
         public void Register(ColorAssetUpload upload)
         {
-            if (upload == null || string.IsNullOrWhiteSpace(upload.Key) || upload.Key.Length > 240)
-                throw Invalid("색 판정 그림의 이름을 확인해 주세요.");
-            if (upload.Width < 1 || upload.Height < 1 || upload.Width > MaximumEdge || upload.Height > MaximumEdge)
-                throw Invalid("색 판정 그림의 가로와 세로는 1~4096픽셀이어야 합니다.");
-
-            var length = (long)upload.Width * upload.Height * 4;
-            if (upload.Rgba == null || upload.Rgba.LongLength != length || length > MaximumAssetBytes)
+            if (upload == null) throw Invalid("색 판정 그림의 이름을 확인해 주세요.");
+            var length = Validate(upload.Key, upload.Width, upload.Height);
+            if (upload.Rgba == null || upload.Rgba.LongLength != length)
                 throw Invalid("색 판정 그림의 픽셀 데이터가 올바르지 않습니다.");
-            if (!Coordinate(upload.MinX) || !Coordinate(upload.MinY) || !Coordinate(upload.MaxX)
-                || !Coordinate(upload.MaxY) || upload.MinX >= upload.MaxX || upload.MinY >= upload.MaxY)
-                throw Invalid("색 판정 그림의 영역이 올바르지 않습니다.");
+            ValidateBounds(upload.MinX, upload.MinY, upload.MaxX, upload.MaxY);
+            Add(upload.Key, new Raster(upload));
+        }
 
-            if (_assets.TryGetValue(upload.Key, out var existing))
+        /// <summary>Registers a raster of this or the previous preparation that has the same pixels.</summary>
+        /// <returns>False when neither holds the pixels, so the browser has to upload them.</returns>
+        public bool Reuse(ColorAssetReuse request, ColorContactController? previous)
+        {
+            if (request == null) throw Invalid("색 판정 그림의 이름을 확인해 주세요.");
+            Validate(request.Key, request.Width, request.Height);
+            ValidateBounds(request.MinX, request.MinY, request.MaxX, request.MaxY);
+            var digest = request.Digest ?? "";
+            if (digest.Length != 64 || !digest.All(Uri.IsHexDigit))
+                throw Invalid("색 판정 그림의 확인 값이 올바르지 않습니다.");
+
+            var identity = Identity(digest.ToLowerInvariant(), request.Width, request.Height,
+                request.MinX, request.MinY, request.MaxX, request.MaxY);
+            if (!_identities.TryGetValue(identity, out var raster))
             {
-                if (!existing.Matches(upload))
+                if (previous == null || !previous._identities.TryGetValue(identity, out raster)) return false;
+            }
+
+            Add(request.Key, raster);
+            return true;
+        }
+
+        private void Add(string key, Raster raster)
+        {
+            if (_assets.TryGetValue(key, out var existing))
+            {
+                if (existing.Identity != raster.Identity)
                     throw new BlackPyException(409, "이미 준비한 색 판정 그림과 다른 데이터입니다.");
                 return;
             }
 
-            if (ByteCount + length > MaximumTotalBytes)
+            if (ByteCount + raster.Rgba.LongLength > MaximumTotalBytes)
                 throw Invalid("색 판정 그림은 한 실행에서 합계 256MB까지 준비할 수 있습니다.");
 
-            _assets.Add(upload.Key, new Raster(upload));
-            ByteCount += length;
+            _assets.Add(key, raster);
+            _identities.TryAdd(raster.Identity, raster);
+            ByteCount += raster.Rgba.LongLength;
         }
+
+        private static long Validate(string? key, int width, int height)
+        {
+            if (string.IsNullOrWhiteSpace(key) || key.Length > 240)
+                throw Invalid("색 판정 그림의 이름을 확인해 주세요.");
+            if (width < 1 || height < 1 || width > MaximumEdge || height > MaximumEdge)
+                throw Invalid("색 판정 그림의 가로와 세로는 1~4096픽셀이어야 합니다.");
+
+            var length = (long)width * height * 4;
+            if (length > MaximumAssetBytes) throw Invalid("색 판정 그림의 픽셀 데이터가 올바르지 않습니다.");
+            return length;
+        }
+
+        private static void ValidateBounds(double minX, double minY, double maxX, double maxY)
+        {
+            if (!Coordinate(minX) || !Coordinate(minY) || !Coordinate(maxX) || !Coordinate(maxY)
+                || minX >= maxX || minY >= maxY)
+                throw Invalid("색 판정 그림의 영역이 올바르지 않습니다.");
+        }
+
+        private static string Identity(
+            string digest, int width, int height, double minX, double minY, double maxX, double maxY) =>
+            FormattableString.Invariant($"{digest}|{width}|{height}|{minX:R}|{minY:R}|{maxX:R}|{maxY:R}");
 
         // Current scene queries
         public string[] Query(SceneState scene, string actorId)

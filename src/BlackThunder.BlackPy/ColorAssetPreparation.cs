@@ -57,6 +57,12 @@ namespace BlackThunder.BlackPy
             Colors.Register(asset);
         }
 
+        public bool Reuse(ColorAssetReuse asset, ColorContactController? previous)
+        {
+            if (!_expected.Contains(asset.Key)) throw new BlackPyException(400, "등록한 그림만 준비할 수 있습니다.");
+            return Colors.Reuse(asset, previous);
+        }
+
         public void RequireReady()
         {
             if (_expected.Any(key => !Colors.Contains(key)))

@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -152,12 +153,16 @@ namespace BlackThunder.BlackPy
                 context.Response.Headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
                 await context.Response.Body.WriteAsync(image.Bytes, context.RequestAborted);
             });
+            app.MapPost("/api/color-assets/reuse", async context =>
+            {
+                var asset = await context.Request.ReadFromJsonAsync<ColorAssetReuse>(StateMessage.JsonOptions);
+                if (asset == null) throw new BlackPyException(400, "준비할 그림이 필요합니다.");
+                var reused = await session!.ReuseColorAssetAsync(asset);
+                await context.Response.WriteAsJsonAsync(new { reused });
+            });
             app.MapPost("/api/color-assets/upload", async context =>
             {
-                var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
-                if (limit != null && !limit.IsReadOnly) limit.MaxRequestBodySize = 32L * 1024 * 1024;
-                var asset = await context.Request.ReadFromJsonAsync<ColorAssetUpload>(StateMessage.JsonOptions);
-                if (asset == null) throw new BlackPyException(400, "준비할 그림이 필요합니다.");
+                var asset = await ReadColorAssetAsync(context);
                 await session!.UploadColorAssetAsync(asset);
                 await context.Response.WriteAsJsonAsync(new { ok = true });
             });
@@ -230,6 +235,39 @@ namespace BlackThunder.BlackPy
             if (context.Request.ContentLength is > 0 || context.Request.Headers.TransferEncoding.Count > 0)
                 return await context.Request.ReadFromJsonAsync<PreparedRunRequest>(StateMessage.JsonOptions);
             return null;
+        }
+
+        // Pixels arrive as the raw RGBA body; base64 in JSON cost more time than drawing the pictures.
+        private static async Task<ColorAssetUpload> ReadColorAssetAsync(HttpContext context)
+        {
+            var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (limit != null && !limit.IsReadOnly) limit.MaxRequestBodySize = ColorContactController.MaximumAssetBytes;
+            var length = context.Request.ContentLength;
+            if (length is not (>= 0 and <= ColorContactController.MaximumAssetBytes))
+                throw new BlackPyException(400, "색 판정 그림의 픽셀 데이터가 올바르지 않습니다.");
+
+            var query = context.Request.Query;
+            var asset = new ColorAssetUpload
+            {
+                PreparationId = query["preparationId"].ToString(),
+                Key = query["key"].ToString(),
+                Width = Whole(query["width"].ToString()),
+                Height = Whole(query["height"].ToString()),
+                MinX = Real(query["minX"].ToString()),
+                MinY = Real(query["minY"].ToString()),
+                MaxX = Real(query["maxX"].ToString()),
+                MaxY = Real(query["maxY"].ToString()),
+                Rgba = new byte[length.Value],
+            };
+            await context.Request.Body.ReadExactlyAsync(asset.Rgba, context.RequestAborted);
+            return asset;
+
+            static int Whole(string text) =>
+                int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+                    ? value : throw new BlackPyException(400, "색 판정 그림의 가로와 세로는 1~4096픽셀이어야 합니다.");
+            static double Real(string text) =>
+                double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+                    ? value : throw new BlackPyException(400, "색 판정 그림의 영역이 올바르지 않습니다.");
         }
 
         private static bool ValidToken(string supplied, string expected)

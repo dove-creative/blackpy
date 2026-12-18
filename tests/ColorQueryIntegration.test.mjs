@@ -1,21 +1,42 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { defaultProject, TestHost, pause } from "./TestHost.mjs";
+
+const backgroundPixels = [255, 0, 0, 255, 0, 255, 0, 255];
+const spritePixels = [255, 255, 255, 255];
+
+function raster(manifest, asset, pixels = asset.kind === "background" ? backgroundPixels : spritePixels) {
+    return {
+        shape: { preparationId: manifest.preparationId, key: asset.key, width: pixels.length / 4, height: 1,
+            minX: -.5, minY: -.5, maxX: .5, maxY: .5 },
+        pixels,
+    };
+}
+
+async function upload(host, { shape, pixels }) {
+    const response = await fetch(`${host.address}/api/color-assets/upload?${new URLSearchParams(shape)}`, {
+        method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Playground-Token": host.token },
+        body: Uint8Array.from(pixels), signal: AbortSignal.timeout(15000),
+    },);
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+}
+
+function reuse(host, { shape, pixels }) {
+    const digest = createHash("sha256").update(Uint8Array.from(pixels)).digest("hex");
+    return host.request("/api/color-assets/reuse", { ...shape, digest });
+}
 
 async function prepare(host) {
     const response = await host.request("/api/color-assets/prepare");
     assert.equal(response.status, 200, JSON.stringify(response.body));
     const manifest = response.body;
     for (const asset of manifest.assets) {
-        const background = asset.kind === "background";
-        const upload = await host.request("/api/color-assets/upload", {
-            preparationId: manifest.preparationId, key: asset.key, width: background ? 2 : 1, height: 1,
-            minX: -.5, minY: -.5, maxX: .5, maxY: .5,
-            rgba: Buffer.from(background ? [255, 0, 0, 255, 0, 255, 0, 255] : [255, 255, 255, 255]).toString("base64"),
-        });
-        assert.equal(upload.status, 200, JSON.stringify(upload.body));
+        const result = await upload(host, raster(manifest, asset));
+        assert.equal(result.status, 200, JSON.stringify(result.body));
     }
     return manifest;
 }
@@ -110,6 +131,44 @@ test("prepared sources and image bytes stay frozen and stale preparation cannot 
         assert.equal(image.status, 200);
         assert.equal(await image.text(), originalImage);
         assert.equal((await host.request("/api/run", { preparationId: manifest.preparationId })).status, 409);
+    } finally { await host.close(); }
+});
+
+test("later preparations reuse identical rasters of the previous run and upload changed ones", async () => {
+    const host = await new TestHost().open();
+    try {
+        const project = defaultProject();
+        project.actors[0].physics = "없음";
+        project.actors[1].visible = false;
+        await host.write(`def 시작했을_때():
+    위치_정하기(-300, 0)
+    print("LEFT", 닿은_색들_가져오기())
+`, "", "", project);
+        const fresh = (await host.request("/api/color-assets/prepare")).body;
+        const unknown = await reuse(host, raster(fresh, fresh.assets[0]));
+        assert.equal(unknown.status, 200, JSON.stringify(unknown.body));
+        assert.equal(unknown.body.reused, false);
+        const first = await prepare(host);
+        await startPrepared(host, first);
+        assert.equal((await host.done()).status, "completed", host.text());
+
+        const second = (await host.request("/api/color-assets/prepare")).body;
+        const changed = second.assets.find(asset => asset.key === "background:plain");
+        const repainted = raster(second, changed, [0, 0, 255, 255, 0, 255, 0, 255]);
+        assert.equal((await reuse(host, repainted)).body.reused, false);
+        const moved = raster(second, changed);
+        moved.shape.maxX = .6;
+        assert.equal((await reuse(host, moved)).body.reused, false);
+        assert.equal((await upload(host, repainted)).status, 200);
+        for (const asset of second.assets.filter(asset => asset !== changed)) {
+            const result = await reuse(host, raster(second, asset));
+            assert.equal(result.status, 200, JSON.stringify(result.body));
+            assert.equal(result.body.reused, true, asset.key);
+        }
+        assert.equal((await reuse(host, raster(first, first.assets[0]))).status, 409);
+        await startPrepared(host, second);
+        assert.equal((await host.done()).status, "completed", host.text());
+        assert.match(host.text(), /LEFT \['#0000FF'\]/);
     } finally { await host.close(); }
 });
 
