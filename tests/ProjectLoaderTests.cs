@@ -168,20 +168,37 @@ namespace BlackThunder.BlackPy.Tests
         }
 
         [Test]
-        public void DuplicateAndReservedNamesAreRejected()
+        public void SameNamesSupportOptionalTagsAndPreserveReservedNames()
         {
             using var project = new ProjectTestDirectory();
             project.Definition.Actors = new[]
             {
-                new ActorDefinition { Name = "고양이", File = "고양이.py" },
-                new ActorDefinition { Name = "자동차", File = "car.py", Kind = "car" },
+                new ActorDefinition { Name = "고양이", File = "고양이.py", Tag = "왼쪽" },
+                new ActorDefinition { Name = "고양이", File = "고양이.py", Kind = "car" },
             };
-            project.Definition.Actors[1].Name = "고양이";
             project.SaveDefinition();
-            AssertStatus(400, () => ProjectLoader.ReadDefinition(project.Path));
+            var actors = ProjectLoader.ReadSnapshot(project.Path).Project.Actors;
+            Assert.That(actors[0].Tag, Is.EqualTo("왼쪽"));
+            Assert.That(actors[1].Tag, Is.Empty);
+            Assert.That(actors[1].Name, Is.EqualTo(actors[0].Name));
+            project.Definition.Actors[1].Tag = "왼쪽";
+            project.SaveDefinition();
+            Assert.DoesNotThrow(() => ProjectLoader.ReadDefinition(project.Path));
             project.Definition.Actors[1].Name = "배경";
             project.SaveDefinition();
             AssertStatus(400, () => ProjectLoader.ReadDefinition(project.Path));
+        }
+
+        [Test]
+        public void ActorTagsRejectWhitespaceAndLongText()
+        {
+            using var project = new ProjectTestDirectory();
+            foreach (string tag in new[] { "  ", new string('가', 81) })
+            {
+                project.Definition.Actors[0].Tag = tag;
+                project.SaveDefinition();
+                AssertStatus(400, () => ProjectLoader.ReadDefinition(project.Path));
+            }
         }
 
         [Test]

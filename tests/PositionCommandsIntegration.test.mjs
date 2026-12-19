@@ -41,6 +41,35 @@ def 시작했을_때():
     } finally { await host.close(); }
 });
 
+test("the background can place an inactive template before cloning and move a copy independently", async () => {
+    const host = await new TestHost().open();
+    try {
+        const project = defaultProject();
+        Object.assign(project.actors[0], { active: false, x: 330, y: 245, physics: "없음" });
+        await host.write("", "", `import json
+
+
+def 시작했을_때():
+    원형 = 객체_가져오기("고양이")
+
+    for 횟수 in range(3):
+        가로, 세로 = 원형.위치_가져오기()
+        원형.위치_정하기(가로 - 45, 세로)
+        복사본 = 원형.복제하기()
+
+    복사본.위치_정하기((100, 50))
+    print("POSITIONS", json.dumps([원형.위치_가져오기(), 복사본.위치_가져오기()]))
+`, project);
+        await host.run();
+        assert.equal((await host.done()).status, "completed", host.text());
+        assert.deepEqual(readMarker(host, "POSITIONS"), [[195, 245], [100, 50]]);
+        assert.equal(host.sprite().active, false);
+        assertPosition([host.sprite().x, host.sprite().y], 195, 245);
+        const copies = host.state.scene.sprites.filter(sprite => sprite.active && sprite.label.startsWith("고양이"));
+        assert.deepEqual(copies.map(sprite => [sprite.x, sprite.y]), [[285, 245], [240, 245], [100, 50]]);
+    } finally { await host.close(); }
+});
+
 test("target moves use speed, keep direction and finish before following statements", async () => {
     const host = await new TestHost().open();
     try {

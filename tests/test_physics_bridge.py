@@ -103,10 +103,14 @@ class PhysicsBridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cat.touching_names, ["새 자동차"])
         self.assertEqual((car.id, car.filename), (original_id, original_file))
         self.assertEqual(car.snapshot()["label"], "새 자동차")
-        for name in ("배경", "고양이", " ", "가" * 81, "😀" * 41):
+        for name in ("배경", " ", "가" * 81, "😀" * 41):
             with self.assertRaises(ValueError):
                 car.set_name(name)
         self.assertEqual(car.name, "새 자동차")
+        car.set_name("고양이")
+        self.assertEqual(cat.touching_names, ["고양이"])
+        with self.assertRaisesRegex(ValueError, "태그"):
+            runtime.target("고양이")
 
     async def test_none_mode_ends_existing_contacts(self):
         runtime = await self.prepare(

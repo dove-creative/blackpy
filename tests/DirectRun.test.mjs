@@ -115,7 +115,7 @@ test("installed direct-file execution opens only the selected BlackPy project", 
             const metadata = await host.request("/api/project");
             assert.equal(metadata.status, 200);
             assert.deepEqual(metadata.body.actors, project.actors.map(actor => ({
-                physics: "충돌만", trigger: false, mass: 1, gravity: 1, active: true, ...actor,
+                tag: "", physics: "충돌만", trigger: false, mass: 1, gravity: 1, active: true, ...actor,
             }),),);
             assert.equal(metadata.body.background.file, project.background.file);
             await host.run();

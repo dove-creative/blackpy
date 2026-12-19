@@ -55,8 +55,22 @@ def script_allowed(obj):
     )))
 
 
+class _ContactName(str):
+    """Compare like a name while retaining the exact peer for lookups, even after a rename."""
+
+    def __new__(cls, actor):
+        value = super().__new__(cls, actor.name)
+        value.identity = actor.id
+        value.tag = actor.get_tag()
+        value.type_name = actor.type_name
+        return value
+
+    def __deepcopy__(self, memo):
+        return self
+
+
 class ObjectReference:
-    """Expose one script's functions and existing object variables."""
+    """Expose selected commands, script functions and existing object variables."""
 
     __slots__ = ("_object",)
 
@@ -73,8 +87,28 @@ class ObjectReference:
     def 실행_여부_가져오기(self):
         return self._object.game_running
 
+    def 태그_가져오기(self):
+        return self._object.get_tag()
+
+    def 태그_정하기(self, value):
+        if self._object.deleted or self._object.deleting:
+            raise ReferenceError("이미 삭제된 객체의 태그는 바꿀 수 없어요.")
+        self._object.set_tag(value)
+
     async def 활성화_상태_설정하기(self, value):
         await self._object.set_active(value)
+
+    def 위치_가져오기(self):
+        obj = self._object
+        if obj.deleted or obj.deleting:
+            raise ReferenceError("이미 삭제된 객체의 위치는 가져올 수 없어요.")
+        return obj.get_position()
+
+    def 위치_정하기(self, *values):
+        obj = self._object
+        if obj.deleted or obj.deleting:
+            raise ReferenceError("이미 삭제된 객체의 위치는 바꿀 수 없어요.")
+        obj.set_position(*values)
 
     def 복제하기(self):
         return self._object.clone()
@@ -146,15 +180,15 @@ class ProjectRuntime:
 
         self.background = self.objects[0]
         self.actors = self.objects[1:]
-        self.by_name = {obj.name: obj for obj in self.objects}
+        actor_names = {actor.name for actor in self.actors}
         # Contact events can name an object that was deleted or renamed before the handler ran.
         self.known_types = {obj.name: obj.type_name for obj in self.objects}
         self.object_references = {obj.id: ObjectReference(obj) for obj in self.objects}
-        if len(self.by_name) != len(self.objects):
-            raise ValueError("캐릭터 이름은 서로 다르게 정해 주세요.")
-        if "마우스" in self.by_name:
+        if "배경" in actor_names:
+            raise ValueError("배경은 캐릭터 이름으로 사용할 수 없어요.")
+        if "마우스" in actor_names:
             raise ValueError("마우스는 위치 조회에 사용하는 이름이므로 캐릭터 이름으로 사용할 수 없어요.")
-        if self.by_name.keys() & WALL_NAMES.values():
+        if actor_names.intersection(WALL_NAMES.values()):
             raise ValueError("왼쪽_벽, 오른쪽_벽, 위쪽_벽, 아래쪽_벽은 벽 접촉에 사용하는 이름이에요.")
         self.held_keys = set()
         self.pointer_target = None
@@ -318,13 +352,8 @@ class ProjectRuntime:
         if len(self.actors) >= 64:
             raise RuntimeError("캐릭터는 복제한 객체를 포함하여 64개까지 만들 수 있어요.")
         self.clone_sequence += 1
-        suffix = self.clone_sequence
-        name = f"{source.name[:30]} (복제{suffix})"
-        while name in self.by_name:
-            suffix += 1
-            name = f"{source.name[:30]} (복제{suffix})"
         specification = {
-            "name": name, "file": source.filename, "kind": source.kind,
+            "name": source.name, "tag": source.get_tag(), "file": source.filename, "kind": source.kind,
             "costumes": [source.costumes[source.costume_index]],
             "x": source._position[0], "y": source._position[1],
             "heading": source._heading, "speed": source._speed, "scale": source._scale,
@@ -334,6 +363,7 @@ class ProjectRuntime:
         script_type = type(f"Script_clone_{self.clone_sequence}", (ScriptObject,), {})
         obj = script_type(self, specification, self.clone_sequence)
         obj.id = f"clone-{self.clone_sequence}"
+        obj.is_clone = True
         obj.type_name = source.type_name
         obj.costumes = [costume.copy() for costume in source.costumes]
         obj.costume_index, obj.kind, obj.image = source.costume_index, source.kind, source.image
@@ -370,8 +400,6 @@ class ProjectRuntime:
             setattr(script_type, name, staticmethod(function))
         self.objects.append(obj)
         self.actors.append(obj)
-        self.by_name[obj.name] = obj
-        self.known_types[obj.name] = obj.type_name
         reference = ObjectReference(obj)
         self.object_references[obj.id] = reference
         self.contacts[obj.id] = set()
@@ -496,14 +524,13 @@ class ProjectRuntime:
             if owner is obj and task in self.stop_tasks:
                 self.cancelled_tasks.add(task)
                 task.cancel()
-        self.retired_names[obj.id] = obj.name
+        self.retired_names[obj.id] = _ContactName(obj)
         obj._active = False
         obj.deleted = True
         obj._physics_commands.clear()
         if obj in self.objects:
             self.objects.remove(obj)
             self.actors.remove(obj)
-        self.by_name.pop(obj.name, None)
         self.object_references.pop(obj.id, None)
         self.contacts.pop(obj.id, None)
         self.contact_generations.pop(obj.id, None)
@@ -855,13 +882,30 @@ class ProjectRuntime:
             print(request["message"] + text, flush=True)
             request["future"].set_result(text)
 
-    def object_of(self, name):
-        return self.object_references[self.target(name).id]
+    def object_of(self, name, 태그=None):
+        return self.object_references[self.target(name, 태그).id]
 
-    def target(self, name):
-        if not isinstance(name, str) or name not in self.by_name:
+    def target(self, name, tag=None):
+        if tag is not None and not isinstance(tag, str):
+            raise TypeError("태그에는 문자열을 넣어 주세요.")
+        if not isinstance(name, str):
             raise ValueError(f"'{name}' 이름의 객체가 없어요.")
-        return self.by_name[name]
+        if isinstance(name, _ContactName):
+            reference = self.object_references.get(name.identity)
+            matches = [reference._object] if reference else []
+        else:
+            # At most 64 actors. Read current names and tags directly, including inactive templates.
+            matches = [obj for obj in self.objects if obj.name == name]
+        if tag is not None:
+            matches = [obj for obj in matches if obj.get_tag() == tag]
+        if not matches:
+            detail = "" if tag is None else f" (태그 '{tag}')"
+            raise ValueError(f"'{name}' 이름의 객체가 없어요.{detail}")
+        originals = [obj for obj in matches if not obj.is_clone]
+        candidates = originals or matches
+        if len(candidates) != 1:
+            raise ValueError(f"'{name}' 객체가 여러 개예요. 다른 태그로 구분하거나 복제하기()로 받은 객체를 써 주세요.")
+        return candidates[0]
 
     def rename(self, actor, name):
         if (not isinstance(name, str) or not name.strip()
@@ -873,18 +917,29 @@ class ProjectRuntime:
             raise ValueError("왼쪽_벽, 오른쪽_벽, 위쪽_벽, 아래쪽_벽은 벽 접촉에 사용하는 이름이에요.")
         if name == actor.name:
             return
-        if name in self.by_name:
-            raise ValueError("배경과 캐릭터 이름은 서로 다르게 정해 주세요.")
-        del self.by_name[actor.name]
-        actor._name = name
-        self.by_name[name] = actor
-        self.known_types[name] = actor.type_name
+        if name == "배경" or any(display["name"] == name for display in self.project.get("displays", [])):
+            raise ValueError("배경과 점수판의 이름은 캐릭터 이름으로 사용할 수 없어요.")
+        actor._name = str(name)
+        self.known_types[actor.name] = actor.type_name
+
+    def tag_of(self, name):
+        if isinstance(name, _ContactName):
+            reference = self.object_references.get(name.identity)
+            return reference.태그_가져오기() if reference else name.tag
+        if name in WALL_NAMES.values():
+            return ""
+        return self.target(name).get_tag()
 
     def type_of(self, name):
+        if isinstance(name, _ContactName):
+            return name.type_name
         if name in WALL_NAMES.values():
             return WALL_TYPE
-        if isinstance(name, str) and name in self.by_name:
-            return self.by_name[name].type_name
+        types = {obj.type_name for obj in self.objects if obj.name == name}
+        if len(types) == 1:
+            return types.pop()
+        if types:
+            return self.target(name).type_name
         if isinstance(name, str) and name in self.known_types:
             return self.known_types[name]
         raise ValueError(f"'{name}' 이름의 객체가 없어요.")
@@ -1139,7 +1194,7 @@ class ProjectRuntime:
         self.retired_names.clear()
 
     def contact_names(self, identities):
-        return ([actor.name for actor in self.actors if actor.id in identities]
+        return ([_ContactName(actor) for actor in self.actors if actor.id in identities]
                 + [name for identity, name in WALL_NAMES.items() if identity in identities]
                 + [name for identity, name in self.retired_names.items() if identity in identities])
 

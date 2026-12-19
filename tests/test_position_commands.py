@@ -35,6 +35,61 @@ class PositionCommandsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(runtime.motions, [])
                 self.assertEqual(runtime.timers, [])
 
+    async def test_reference_places_only_its_target_using_the_same_coordinate_validation(self):
+        runtime = await self.prepare(other_source="")
+        target = runtime.object_of("자동차")
+        actor = runtime.actors[1]
+        for arguments in [((10, 20),), ([30, 40],), (50, 60)]:
+            self.assertIsNone(target.위치_정하기(*arguments))
+            self.assertEqual(actor.position, tuple(arguments[0]) if len(arguments) == 1 else arguments)
+            self.assertEqual(actor._physics_commands[-1]["kind"], "teleport")
+
+        with self.assertRaises((TypeError, ValueError)):
+            target.위치_정하기(1, "2")
+
+        self.assertEqual(actor.position, (50, 60))
+        self.assertEqual(runtime.actors[0].position, (0, 0))
+        self.assertIsNone(runtime.object_of("배경").위치_정하기(1, 2))
+        with self.assertRaises(AttributeError):
+            target.위치_정하기 = 3
+
+    async def test_reference_reads_its_own_position_after_cloning_and_reusing_the_original_name(self):
+        runtime = await self.prepare()
+        original = runtime.object_of("고양이")
+        original.위치_정하기(20, 30)
+        copy = original.복제하기()
+        self.assertEqual(copy.위치_가져오기(), (20, 30))
+
+        runtime.rename(runtime.actors[0], "첫째")
+        runtime.rename(runtime.actors[1], "고양이")
+        copy.위치_정하기(70, 90)
+        self.assertEqual(original.위치_가져오기(), (20, 30))
+        self.assertEqual(copy.위치_가져오기(), (70, 90))
+        self.assertEqual(runtime.position_of("고양이"), (70, 90))
+
+    async def test_reference_position_takes_no_target_and_requires_a_character(self):
+        runtime = await self.prepare()
+        target = runtime.object_of("고양이")
+        with self.assertRaises(TypeError):
+            target.위치_가져오기("마우스")
+        with self.assertRaises(ValueError):
+            runtime.object_of("배경").위치_가져오기()
+        with self.assertRaises(AttributeError):
+            target.위치_가져오기 = (0, 0)
+
+    async def test_deleted_reference_cannot_access_another_actor_with_the_same_name(self):
+        runtime = await self.prepare(other_source="")
+        target = runtime.object_of("자동차")
+        await target.삭제하기()
+        runtime.rename(runtime.actors[0], "자동차")
+
+        with self.assertRaises(ReferenceError):
+            target.위치_가져오기()
+        with self.assertRaises(ReferenceError):
+            target.위치_정하기(20, 30)
+
+        self.assertEqual(runtime.position_of("자동차"), (0, 0))
+
     async def test_invalid_coordinates_preserve_position_and_pending_commands(self):
         runtime = await self.prepare()
         actor = runtime.actors[0]

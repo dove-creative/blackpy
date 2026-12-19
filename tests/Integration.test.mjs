@@ -107,12 +107,12 @@ test("tight loops yield to other actors and remain stoppable", async () => {
     assert.equal(host.sprite("자동차").x, x);
 },);
 
-test("project validation rejects unsafe paths and duplicate actors", async () => {
+test("project validation rejects unsafe paths and invalid actor tags", async () => {
     const config = defaultProject();
     config.actors[0].file = "../outside.py";
     await host.write("", "", "", config);
     assert.equal((await host.request("/api/run")).status, 400);
-    await host.write("", "", "", { ...defaultProject(), actors: [defaultProject().actors[0], defaultProject().actors[0]] });
+    await host.write("", "", "", { ...defaultProject(), actors: [{ ...defaultProject().actors[0], tag: " " }] });
     assert.equal((await host.request("/api/run")).status, 400);
 },);
 

@@ -109,27 +109,28 @@ class UpdatesAndQueriesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_updates_include_hidden_actors_and_background_and_stop_on_lifecycle(self):
         runtime = await self.prepare(
-            '전역.기록 = []\ndef 업데이트될_때():\n    전역.기록.append(이름_가져오기())\n',
+            '전역.기록 = []\ndef 업데이트될_때():\n    전역.기록.append(태그_가져오기())\n',
             '전역.배경_횟수 = []\ndef 업데이트될_때():\n    전역.배경_횟수.append(1)\n',
         )
         actor = runtime.actors[0]
+        actor.set_tag("원형")
         actor.visible = False
         await tick(runtime)
-        self.assertEqual(runtime.global_variables.기록, ["고양이"])
-        runtime.clone(actor)
+        self.assertEqual(runtime.global_variables.기록, ["원형"])
+        runtime.clone(actor).태그_정하기("사본")
         clone = runtime.actors[-1]
         await tick(runtime)
-        self.assertEqual(runtime.global_variables.기록[-1], clone.name)
+        self.assertEqual(runtime.global_variables.기록[-1], "사본")
         await actor.set_active(False)
         await tick(runtime)
-        self.assertEqual(runtime.global_variables.기록.count("고양이"), 2)
+        self.assertEqual(runtime.global_variables.기록.count("원형"), 2)
         previous_generation = runtime.update_generations[actor.id]
         await actor.set_active(True)
         await tick(runtime)
         self.assertGreater(runtime.update_generations[actor.id], previous_generation)
         runtime.request_stop()
         await tick(runtime)
-        self.assertEqual(runtime.global_variables.기록.count("고양이"), 3)
+        self.assertEqual(runtime.global_variables.기록.count("원형"), 3)
         await clone.delete()
         previous = len(runtime.global_variables.기록)
         await tick(runtime)

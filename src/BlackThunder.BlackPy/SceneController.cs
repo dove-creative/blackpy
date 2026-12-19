@@ -202,7 +202,7 @@ namespace BlackThunder.BlackPy
                 var sprite = source[i];
                 if (sprite == null || string.IsNullOrWhiteSpace(sprite.Id) || sprite.Id.Length > 64)
                     throw Invalid("캐릭터 이름은 1자부터 64자까지 필요합니다.");
-                if (!ids.Add(sprite.Id)) throw Invalid("장면 안의 캐릭터 이름은 서로 달라야 합니다.");
+                if (!ids.Add(sprite.Id)) throw Invalid("장면 안의 캐릭터 식별자는 서로 달라야 합니다.");
                 if (sprite.Kind == null || !_kinds.Contains(sprite.Kind))
                     throw Invalid("준비된 캐릭터 모양을 사용해 주세요.");
                 if (!ValidImage(sprite.Image)) throw Invalid("캐릭터 이미지 이름을 확인해 주세요.");

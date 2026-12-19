@@ -1,5 +1,7 @@
 :root {
     color-scheme: light;
+    /* Keep the stage width steady as the sprite list grows and shrinks. */
+    scrollbar-gutter: stable;
     font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
     color: #243f3b;
     background: #f4f5ef;

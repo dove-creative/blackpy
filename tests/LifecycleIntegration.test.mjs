@@ -212,13 +212,13 @@ def 키_누름(키):
 
 test("actors sharing one file keep their own variables and report the file type", async () => {
     const project = defaultProject();
-    Object.assign(project.actors[0], { name: "초밥1", physics: "없음" });
-    Object.assign(project.actors[1], { name: "초밥2", file: "고양이.py", physics: "없음" });
+    Object.assign(project.actors[0], { name: "초밥", tag: "연어", physics: "없음" });
+    Object.assign(project.actors[1], { name: "초밥", tag: "새우", file: "고양이.py", physics: "없음" });
     await host.write(`
 자신.집음 = False
 
 def 시작했을_때():
-    print("TYPE", 이름_가져오기(), 타입_가져오기(), 타입_가져오기("왼쪽_벽"), 자신.집음)
+    print("TYPE", 이름_가져오기(), 태그_가져오기(), 타입_가져오기(), 타입_가져오기("왼쪽_벽"), 자신.집음)
 
 def 자신_클릭():
     if 자신.집음 == False:
@@ -226,16 +226,18 @@ def 자신_클릭():
         새_초밥.집음 = True
 `, "", `
 def 시작했을_때():
-    print("BACKGROUND", 타입_가져오기(), 타입_가져오기("초밥2"))
+    print("BACKGROUND", 타입_가져오기(), 타입_가져오기("초밥"), 객체_가져오기("초밥", 태그="새우").태그_가져오기())
 `, project);
     await host.run();
-    await host.wait(() => count("BACKGROUND 배경 고양이") === 1 && count("TYPE 초밥2 고양이 벽 False") === 1,
+    await host.wait(() => count("BACKGROUND 배경 고양이 새우") === 1 && count("TYPE 초밥 새우 고양이 벽 False") === 1,
         "shared file startup");
-    assert.equal(count("TYPE 초밥1 고양이 벽 False"), 1);
+    assert.equal(count("TYPE 초밥 연어 고양이 벽 False"), 1);
     await host.input("pointerdown", { button: "왼쪽", x: 150, y: 0 });
     await host.input("pointerup", { button: "왼쪽", x: 150, y: 0 });
-    await host.wait(() => count("TYPE 초밥2 (복제1) 고양이 벽 True") === 1, "clone of a shared file actor");
-    await host.wait(() => host.sprite("초밥2 (복제1)"), "clone in the scene");
+    await host.wait(() => count("TYPE 초밥 새우 고양이 벽 True") === 1, "clone of a shared file actor");
+    await host.wait(() => host.state.scene.sprites.some(sprite => sprite.id === "clone-1"), "clone in the scene");
+    assert.ok(host.state.scene.sprites.every(sprite => sprite.label === "초밥"));
+    assert.equal(new Set(host.state.scene.sprites.map(sprite => sprite.id)).size, 3);
     assert.equal(host.state.scene.sprites.length, 3);
     assert.equal(host.state.error, null);
 });

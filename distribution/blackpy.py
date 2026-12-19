@@ -71,8 +71,11 @@ class ScriptObject:
     def __init__(self, runtime, specification, index, is_background=False):
         self.runtime = runtime
         self.is_background = is_background
+        self.is_clone = False
         self.id = "background" if is_background else f"actor-{index}"
         self._name = "배경" if is_background else specification["name"]
+        self._tag = ""
+        self.set_tag(specification.get("tag", ""))
         self.filename = specification["file"]
         # The type is the script file name, so actors sharing a file and their clones match.
         self.type_name = PurePath(self.filename).stem
@@ -181,6 +184,17 @@ class ScriptObject:
 
     def get_name(self):
         return self.name
+
+    def get_tag(self, target=None):
+        return self._tag if target is None else self.runtime.tag_of(target)
+
+    def set_tag(self, value):
+        if self.is_background:
+            return
+        if (not isinstance(value, str) or (value and not value.strip())
+                or len(value.encode("utf-16-le", errors="surrogatepass")) > 160):
+            raise ValueError('태그는 1~80자의 문자열로 정하고 지울 때는 ""를 써 주세요.')
+        self._tag = str(value)
 
     def get_type(self, target=None):
         return self.type_name if target is None else self.runtime.type_of(target)
@@ -716,6 +730,7 @@ class ScriptObject:
             "닿은_객체들_가져오기": self.get_touching_objects,
             "닿은_색들_가져오기": self.get_touching_colors,
             "이름_가져오기": self.get_name, "타입_가져오기": self.get_type,
+            "태그_가져오기": self.get_tag, "태그_정하기": self.set_tag,
             "위치_가져오기": self.get_position, "방향_가져오기": self.get_heading,
             "속도_가져오기": self.get_speed, "속도_정하기": self.set_speed,
             "크기_가져오기": self.get_scale, "가시성_가져오기": self.get_visible,

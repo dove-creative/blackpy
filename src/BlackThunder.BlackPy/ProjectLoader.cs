@@ -30,6 +30,7 @@ namespace BlackThunder.BlackPy
     public class ActorDefinition
     {
         public string Name { get; set; } = "";
+        public string Tag { get; set; } = "";
         public string File { get; set; } = "";
         public string Kind { get; set; } = "cat";
         public double X { get; set; }
@@ -285,7 +286,12 @@ namespace BlackThunder.BlackPy
                     throw Invalid("캐릭터 이름은 1자부터 80자까지 필요합니다.");
                 if (actor.Name == "마우스") throw Invalid("마우스는 위치 조회에 사용하는 이름입니다.");
                 if (IsWallName(actor.Name)) throw Invalid("벽 이름은 무대의 벽을 나타내는 데 사용합니다.");
-                if (!names.Add(actor.Name)) throw Invalid("배경과 캐릭터 이름은 서로 달라야 합니다.");
+                if (actor.Name == "배경") throw Invalid("배경은 캐릭터 이름으로 사용할 수 없습니다.");
+                if (actor.Tag == null || actor.Tag.Length > 80 ||
+                    (actor.Tag.Length > 0 && string.IsNullOrWhiteSpace(actor.Tag)))
+                    throw Invalid("태그는 비워 두거나 1자부터 80자까지 사용해 주세요.");
+                // Actors share names. Display names still occupy a separate, unique slot.
+                names.Add(actor.Name);
                 ValidateFile(actor.File);
                 // Actors of one type may share a file, but the background keeps its own events.
                 if (string.Equals(actor.File, project.Background.File, StringComparison.OrdinalIgnoreCase))

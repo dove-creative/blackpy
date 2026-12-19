@@ -39,6 +39,28 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(scene["active"])
         self.assertTrue(scene["visible"])
 
+    async def test_broadcasts_move_inactive_template_before_cloning_without_moving_previous_copies(self):
+        runtime = await self.prepare(
+            active=False,
+            background_source="""def 방송_받았을_때(방송):
+    원형 = 객체_가져오기("고양이")
+    가로, 세로 = 원형.위치_가져오기()
+    원형.위치_정하기(가로 - 45, 세로)
+    원형.복제하기()
+""",
+        )
+        runtime.start()
+        for _ in range(3):
+            runtime.broadcast("획득")
+
+        await settle()
+        self.assertIsNone(runtime.error)
+        original, *copies = runtime.actors
+        self.assertFalse(original.active)
+        self.assertFalse(original.has_started)
+        self.assertEqual(original.position, (-135, 0))
+        self.assertEqual([actor.position for actor in copies], [(-45, 0), (-90, 0), (-135, 0)])
+
     async def test_first_activation_starts_once_and_does_not_wait_for_start_loop(self):
         runtime = await self.prepare(
             '전역.기록 = []\ndef 시작했을_때():\n    전역.기록.append("시작")\n'
@@ -129,7 +151,8 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         second = first.clone()._object
         self.assertEqual((first.kind, first.image, first.costume_index), ("star", "별.svg", 1))
         self.assertEqual((first.id, second.id), ("clone-1", "clone-2"))
-        self.assertNotEqual(first.name, second.name)
+        self.assertEqual((first.name, second.name), (source.name, source.name))
+        self.assertIs(runtime.target(source.name), source)
         await first.delete()
         self.assertEqual(source.clone()._object.id, "clone-3")
 

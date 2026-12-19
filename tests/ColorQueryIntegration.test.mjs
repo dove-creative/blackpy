@@ -248,7 +248,8 @@ def 키_누름(키):
             "reactivated update movement");
         await press("c");
         await host.wait(() => host.state.scene.sprites.length === 3, "new clone");
-        const clone = host.state.scene.sprites.find(sprite => !["고양이", "자동차"].includes(sprite.label));
+        const clone = host.state.scene.sprites.find(sprite => sprite.id === "clone-1");
+        assert.equal(clone.label, "고양이");
         const cloneX = clone.x;
         await host.wait(() => host.state.scene.sprites.find(sprite => sprite.id === clone.id)?.x > cloneX + 3,
             "clone owns its update callback");

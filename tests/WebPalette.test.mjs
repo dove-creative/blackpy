@@ -25,6 +25,15 @@ test("one common palette exposes all commands and marks actor-only cards", () =>
     assert.equal(lookup.rows[0].code, '객체_가져오기("고양이")');
     assert.equal(lookup.rows[0].kind, "value");
     assert.match(lookup.note, /깨지기/);
+    assert.deepEqual(lookup.rows.slice(1).map(row => row.code),
+        ['객체_가져오기("초밥", 태그="연어")', "객체_가져오기(상대)"]);
+    const tags = availableCards("sensing").find(card => card.title === "태그");
+    assert.deepEqual(tags.rows.map(row => row.code), ["태그_가져오기()", '태그_정하기("연어")', "태그_가져오기(상대)"]);
+    const placement = availableCards("sensing", "공").find(card => card.title === "다른 캐릭터의 위치");
+    assert.ok(!placement.actor);
+    assert.deepEqual(placement.rows.map(row => [row.code, row.kind]), [
+        ['대상 = 객체_가져오기("공")', "command"], ["대상.위치_가져오기()", "value"], ["대상.위치_정하기(0, 0)", "command"],
+    ]);
     const type = availableCards("sensing").find(card => card.title === "타입");
     assert.deepEqual(type.rows.map(row => [row.code, row.kind]), [
         ["타입_가져오기()", "value"], ['타입_가져오기("고양이")', "value"],

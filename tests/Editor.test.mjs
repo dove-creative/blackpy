@@ -32,6 +32,8 @@ test("installed commands work outside a workspace while ordinary diagnostics and
         + "    힘_작용하기(90, 6)\n    정지하기()\n    말하기(\"점수\", 3, 시간=1.5)\n    print(len(\"공\"), int(\"1\"))\n"
         + "    print(누른_키들_가져오기(), 위치_가져오기(\"마우스\"))\n"
         + '    위치_정하기((1, 2))\n    위치_정하기(1, 2)\n    위치로_가기((3, 4))\n    위치로_가기(3, 4)\n'
+        + '    공 = 객체_가져오기("공")\n    공.위치_정하기((1, 2))\n    공.위치_정하기(3, 4)\n'
+        + '    좌표: tuple[float, float] = 공.위치_가져오기()\n'
         + '    뒤집기("가로")\n    뒤집기("세로", 옵션="물리")\n    뒤집기("가로", 옵션="모양만")\n'
         + '    다음_모양으로()\n    모양_바꾸기(0)\n    도장_찍기()\n    모든_도장_지우기()\n'
         + "    방송하기(\"성공\")\n    활성화_상태_설정하기(True)\n    print(활성화_상태_가져오기())\n"
@@ -90,6 +92,8 @@ test("implicit commands are recognized while misspellings and wrong argument typ
         + "    힘_작용하기(90, 10)\n    정지하기()\n    중력_설정하기(0.5)\n    이름_정하기(\"새 고양이\")\n"
         + "    print(len(이름_가져오기()), 타입_가져오기(), 타입_가져오기(\"고양이\").strip(), 위치_가져오기(\"고양이\"), 물리_설정_가져오기(), 무게_가져오기(), 중력_가져오기(), 닿은_객체들_가져오기())\n"
         + '    키들: list[str] = 누른_키들_가져오기()\n'
+        + '    태그_정하기("연어")\n    초밥 = 객체_가져오기("초밥", 태그="연어")\n'
+        + '    초밥.태그_정하기("새우")\n    print(태그_가져오기(), 태그_가져오기("초밥"), 초밥.태그_가져오기())\n'
         + "    마우스: tuple[float, float] = 위치_가져오기(\"마우스\")\n"
         + '    위치_정하기(마우스)\n    위치_정하기(1, 2)\n    위치로_가기([3, 4])\n    위치로_가기(3, 4)\n'
         + '    다음_모양으로()\n    모양_바꾸기(0)\n    도장_찍기()\n    모든_도장_지우기()\n'
@@ -115,10 +119,14 @@ test("position command overloads reject malformed coordinates", async () => {
     await copyProject(path.join(toolRoot, "distribution/project"), directory);
     await writeFile(path.join(directory, "test.py"),
         'def 시작했을_때():\n    위치_정하기(1)\n    위치로_가기((1, 2, 3))\n'
-        + '    위치_정하기("가로", 2)\n    위치로_가기(1, "세로")\n',);
+        + '    위치_정하기("가로", 2)\n    위치로_가기(1, "세로")\n'
+        + '    객체_가져오기("공").위치_정하기(1)\n    객체_가져오기("공").위치_정하기(1, "세로")\n'
+        + '    객체_가져오기("공").위치_가져오기("마우스")\n',);
     const result = analyze(directory);
-    assert.ok(result.summary.errorCount >= 4, JSON.stringify(result.generalDiagnostics));
-    assert.ok([1, 2, 3, 4].every(line => result.generalDiagnostics.some(item => item.range.start.line === line)));
+    assert.ok(result.summary.errorCount >= 7, JSON.stringify(result.generalDiagnostics));
+    for (let line = 1; line <= 7; line++) {
+        assert.ok(result.generalDiagnostics.some(item => item.range.start.line === line));
+    }
 },);
 
 test("physics mode choices and command argument types remain checked", async () => {
