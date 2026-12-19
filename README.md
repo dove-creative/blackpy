@@ -48,12 +48,12 @@ BlackPy 0.3.11부터 여러 캐릭터가 같은 이름을 쓸 수 있다. 복제
 
 | 구분 | 요구 사항 |
 | --- | --- |
-| 배포본 실행 | Windows x64, Python 3.10 이상, 웹 브라우저 |
+| 실행 | Windows x64, Python 3.10 이상, 웹 브라우저 |
 | 학생 코드 편집 | VS Code 등 Python 파일을 저장할 수 있는 편집기 |
-| 소스 빌드·배포 | .NET 10 SDK, PowerShell 7, Git |
+| 소스 빌드 | .NET 10 SDK, PowerShell 7, Git |
 | 전체 테스트 | 위 환경과 Node.js 22 이상 |
 
-설치형 wheel과 폴더 배포본을 지원한다. 둘 다 .NET·ASP.NET Core 런타임을 포함하며, BlackPy 외의 Python 실행 의존성은 없다. 설치형은 [PyPI](https://pypi.org/project/blackpy/)에서 설치한다.
+[PyPI](https://pypi.org/project/blackpy/)에서 wheel로 설치한다. wheel은 .NET·ASP.NET Core 런타임을 포함하며, BlackPy 외의 Python 실행 의존성은 없다. 인터넷을 쓸 수 없는 컴퓨터에서는 내려받은 wheel 파일을 옮겨 `python -m pip install <wheel 파일>`로 설치한다.
 
 설치하고 새 프로젝트를 실행하는 명령은 다음과 같다.
 
@@ -71,23 +71,13 @@ blackpy run 내프로젝트
 python -m pip install --upgrade blackpy
 ```
 
-기존 폴더 배포본은 다음과 같이 만든다.
-
-```powershell
-git clone https://github.com/dove-creative/blackpy.git
-cd blackpy
-./scripts/Publish.ps1
-```
-
-출력은 `artifacts/blackpy`이다. 이전 형식의 배포 폴더가 남아 있으면 `-Destination <새 배포 폴더>`를 지정한다. 빌드에는 저장소의 NuGet 패키지를 사용하며, 개발용 소스 서브모듈 전체 초기화는 필수가 아니다.
-
 ## 빠른 시작
 
-설치형은 `blackpy run 내프로젝트`, 폴더 배포본은 `실습/_blackpy/시작.exe`로 연다. VS Code에서 해당 프로젝트 폴더를 열고 `고양이.py`를 다음과 같이 저장한 뒤 웹의 시작 버튼을 누른다.
+`blackpy run 내프로젝트`로 연다. VS Code에서 해당 프로젝트 폴더를 열고 `고양이.py`를 다음과 같이 저장한 뒤 웹의 시작 버튼을 누른다.
 
 0.1.3 설치형에서는 학생 프로젝트의 어느 `.py` 파일이든 VS Code의 'Run Python File' 버튼으로 실행하면 그 프로젝트의 웹 무대가 열린다. VS Code에서 선택한 Python에 BlackPy가 설치되어 있어야 한다. `python 내프로젝트/고양이.py`도 같은 동작이며, 학생 코드에 실행용 `import`를 추가하지 않는다.
 
-실행부의 별도 콘솔 창은 표시하지 않는다. BlackPy의 마지막 브라우저 탭이나 창을 닫으면 약 3초 뒤 실행부도 종료된다. 설치형 명령을 실행한 터미널은 그때까지 기다린다. 폴더 배포본의 `Debug.bat`은 콘솔에서 오류를 확인할 때 사용한다.
+실행부의 별도 콘솔 창은 표시하지 않는다. BlackPy의 마지막 브라우저 탭이나 창을 닫으면 약 3초 뒤 실행부도 종료된다. 명령을 실행한 터미널은 그때까지 기다린다.
 
 ```python
 def 시작했을_때():
@@ -140,18 +130,17 @@ Python·Pylance 확장을 사용하는 VS Code는 프로젝트의 `__builtins__.
 
 ## 테스트
 
-저장소 루트에서 순서대로 실행한다. 통합·배포 테스트는 실제 배포본을 사용한다.
+저장소 루트에서 순서대로 실행한다. 통합 테스트는 빌드한 실행부를, 설치 테스트는 빌드한 wheel을 사용한다.
 
 ```powershell
 $env:NUGET_PACKAGES = Join-Path (Get-Location) '.cache/nuget'
 ./scripts/Verify-Dependencies.ps1
 dotnet test tests/BlackThunder.BlackPy.Tests.csproj -c Release
 python -m unittest discover -s tests -p 'test_*.py'
-./scripts/Publish.ps1
+./scripts/Build-Runtime.ps1
 node --test tests/Integration.test.mjs tests/EventIntegration.test.mjs tests/PhysicsIntegration.test.mjs tests/SimulationIntegration.test.mjs tests/TextInputIntegration.test.mjs tests/BrowserLifetime.test.mjs tests/FeaturesIntegration.test.mjs
 node --test tests/Samples.test.mjs
 node --test tests/Web*.test.mjs
-node tests/Deployment.test.mjs
 ./scripts/Build-Wheel.ps1
 npm.cmd install --prefix .cache/editor-tools --no-package-lock --ignore-scripts pyright
 node --test tests/Packaging.test.mjs tests/Editor.test.mjs tests/Launchers.test.mjs tests/DirectRun.test.mjs
@@ -161,4 +150,4 @@ node --test tests/Packaging.test.mjs tests/Editor.test.mjs tests/Launchers.test.
 
 ## 라이선스
 
-이 프로젝트는 MIT 라이선스로 배포된다. 자세한 내용은 [LICENSE.md](LICENSE.md)를 참고한다. 동봉한 Box2D.NET의 MIT 고지는 [Box2D.NET.LICENSE.md](packages/Box2D.NET.LICENSE.md)에 있으며 폴더 배포본과 wheel에 함께 포함된다.
+이 프로젝트는 MIT 라이선스로 배포된다. 자세한 내용은 [LICENSE.md](LICENSE.md)를 참고한다. 동봉한 Box2D.NET의 MIT 고지는 [Box2D.NET.LICENSE.md](packages/Box2D.NET.LICENSE.md)에 있으며 wheel에 함께 포함된다.

@@ -19,7 +19,7 @@ Python의 `.pyw` 파일 연결이 설정되어 있으면 각 예제 폴더의 `_
 
 열린 웹에서 시작 버튼을 누른다. 시작을 누르면 무대로 초점이 옮겨지므로 키보드 예제는 바로 키를 누른다. 입력을 기다리는 예제는 중지 버튼으로 끝내고, BlackPy가 열린 마지막 탭이나 창을 닫으면 약 3초 뒤 실행부와 샘플 실행기도 종료된다. 새로고침으로 3초 안에 재연결하면 실행부는 유지되고 학생 코드는 중지된 상태가 된다.
 
-샘플은 설치된 BlackPy를 사용하며 저장소의 `artifacts` 실행부를 대신 사용하지 않는다. 샘플 실행을 위한 소스 빌드나 .NET SDK는 필요하지 않다. 이전에 생성한 샘플의 `시작.exe`는 현재 진입점이 아니며, `Publish.ps1`도 샘플 실행 파일을 생성하지 않는다.
+샘플은 설치된 BlackPy를 사용하며 저장소의 `artifacts` 실행부를 대신 사용하지 않는다. 샘플 실행을 위한 소스 빌드나 .NET SDK는 필요하지 않다. 이전에 생성한 샘플의 `시작.exe`는 현재 진입점이 아니다.
 
 여러 Python이나 가상환경을 사용할 때는 설치와 실행에 같은 Python을 사용한다. 더블클릭에 연결된 Python은 터미널의 Python과 다를 수 있다. 가상환경에서는 해당 환경을 활성화한 터미널에서 `python -m blackpy run ./samples/01-movement`를 실행한다.
 
@@ -54,10 +54,10 @@ BlackPy가 없는 Python에서 학생 `.py` 파일을 직접 실행하면 일반
 
 ## 자동 검증
 
-개발 검증에서는 배포 실행부로 예제 코드의 동작을 확인하고, 새 가상환경에 설치한 wheel로 샘플 진입점을 확인한다. 학생 파일은 임시 복사본을 사용한다. .NET 10 SDK, PowerShell 7, Node.js 22 이상이 필요하며 전체 검증 순서는 [Testing](../docs/Testing.md)에 있다.
+개발 검증에서는 빌드한 실행부로 예제 코드의 동작을 확인하고, 새 가상환경에 설치한 wheel로 샘플 진입점을 확인한다. 학생 파일은 임시 복사본을 사용한다. .NET 10 SDK, PowerShell 7, Node.js 22 이상이 필요하며 전체 검증 순서는 [Testing](../docs/Testing.md)에 있다.
 
 ```powershell
-./scripts/Publish.ps1
+./scripts/Build-Runtime.ps1
 node --test tests/Samples.test.mjs
 ./scripts/Build-Wheel.ps1
 node --test tests/Launchers.test.mjs tests/DirectRun.test.mjs

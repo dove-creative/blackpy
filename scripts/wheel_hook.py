@@ -1,4 +1,4 @@
-"""Bundle a fresh Windows deployment; never package a student's working copy."""
+"""Bundle a freshly built Windows runtime with the project templates."""
 
 from pathlib import Path
 import subprocess
@@ -19,12 +19,11 @@ class WindowsRuntimeHook(BuildHookInterface):
         self.staging = tempfile.TemporaryDirectory(prefix="wheel-", dir=cache)
         try:
             subprocess.run(
-                ["pwsh", "-NoProfile", "-File", str(root / "scripts" / "Publish.ps1"),
+                ["pwsh", "-NoProfile", "-File", str(root / "scripts" / "Build-Runtime.ps1"),
                  "-Destination", self.staging.name,],
                 cwd=root, check=True,
             )
-            runtime = Path(self.staging.name) / "실습" / "_blackpy" / "_runtime"
-            build_data["force_include"][str(runtime)] = "blackpy/_runtime"
+            build_data["force_include"][self.staging.name] = "blackpy/_runtime"
             build_data["force_include"][str(root / "distribution" / "project")] = (
                 "blackpy/_templates"
             )

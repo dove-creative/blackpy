@@ -4,7 +4,7 @@ import { access, cp, mkdir, mkdtemp, readFile, readdir, symlink, writeFile } fro
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { TestHost, executable, distributionRoot, toolRoot, wheelPath } from "./TestHost.mjs";
+import { TestHost, executable, runtimeRoot, toolRoot, wheelPath } from "./TestHost.mjs";
 
 const names = ["01-movement", "02-keyboard", "03-click", "04-object-calls", "05-contact", "06-physics",
     "07-display", "08-stamp"];
@@ -30,7 +30,7 @@ test("sample launchers require an installed package throughout install and unins
     const original = {};
 
     await mkdir(path.join(temporaryRoot, "artifacts"));
-    await symlink(distributionRoot, path.join(temporaryRoot, "artifacts", "blackpy"), "junction");
+    await symlink(runtimeRoot, path.join(temporaryRoot, "artifacts", "runtime"), "junction");
     await access(executable);
     for (const name of names) {
         const source = path.join(toolRoot, "samples", name);

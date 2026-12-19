@@ -1,13 +1,12 @@
 param(
-    [string]$Destination,
-    [switch]$SkipRestore
+    [string]$Destination
 )
 
 $ErrorActionPreference = 'Stop'
 $toolRoot = Split-Path -Parent $PSScriptRoot
 $env:NUGET_PACKAGES = Join-Path $toolRoot '.cache/nuget'
 if (-not $Destination) {
-    $Destination = Join-Path $toolRoot 'artifacts/blackpy'
+    $Destination = Join-Path $toolRoot 'artifacts/runtime'
 }
 
 $licenseSources = [ordered]@{
@@ -22,50 +21,18 @@ foreach ($licenseSource in $licenseSources.Values) {
     }
 }
 
-$destinationPath = [IO.Path]::GetFullPath($Destination)
-$practicePath = Join-Path $destinationPath '실습'
-$legacyProject = (Test-Path -LiteralPath (Join-Path $practicePath 'project.json')) -and
-    -not (Test-Path -LiteralPath (Join-Path $practicePath '_blackpy/project.json'))
-$supportPath = if ($legacyProject) { $practicePath } else { Join-Path $practicePath '_blackpy' }
-$runtimePath = Join-Path $supportPath '_runtime'
-if ((Test-Path -LiteralPath (Join-Path $practicePath 'main.py')) -and
-    -not $legacyProject -and -not (Test-Path -LiteralPath (Join-Path $practicePath '_blackpy/project.json'))) {
-    throw '기존 main.py 프로젝트는 자동 변환하지 않습니다. -Destination으로 새 배포 폴더를 지정해 주세요.'
-}
+$runtimePath = [IO.Path]::GetFullPath($Destination)
 $project = Join-Path $toolRoot 'src\BlackThunder.BlackPy\BlackThunder.BlackPy.csproj'
 $publishArguments = @('publish', $project, '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
     '-p:PublishTrimmed=false', '-p:PublishSingleFile=false', '-o', $runtimePath)
-if ($SkipRestore) { $publishArguments += '--no-restore' }
 
-# Resolve the SDK from the repository's global.json even when called from a student folder.
+# Resolve the SDK from the repository's global.json regardless of the caller's directory.
 Push-Location -LiteralPath $toolRoot
 try {
     & dotnet @publishArguments
     if ($LASTEXITCODE -ne 0) { throw 'Runtime publishing failed.' }
-
-    $launcherScript = Join-Path $PSScriptRoot 'New-Launcher.ps1'
-    & $launcherScript -Destination (Join-Path $supportPath '시작.exe') `
-        -ManagedDllRelativePath '_runtime/BlackThunder.BlackPy.dll'
 } finally {
     Pop-Location
-}
-
-$templates = Join-Path $toolRoot 'distribution'
-$batchEncoding = [Text.UTF8Encoding]::new($false)
-$debugBatch = [IO.File]::ReadAllText((Join-Path $templates 'Debug.bat')).Replace("`r`n", "`n").Replace("`n", "`r`n")
-if ($legacyProject) { $debugBatch = $debugBatch.Replace('--project "%~dp0.."', '--project "%~dp0."') }
-[IO.File]::WriteAllText((Join-Path $supportPath 'Debug.bat'), $debugBatch, $batchEncoding)
-$projectTemplates = Join-Path $templates 'project'
-foreach ($template in (Get-ChildItem -LiteralPath $projectTemplates -File -Recurse)) {
-    $relativePath = [IO.Path]::GetRelativePath($projectTemplates, $template.FullName)
-    if ($legacyProject -and $relativePath.StartsWith('_blackpy' + [IO.Path]::DirectorySeparatorChar)) {
-        $relativePath = $relativePath.Substring('_blackpy'.Length + 1)
-    }
-    $studentFile = Join-Path $practicePath $relativePath
-    if (-not (Test-Path -LiteralPath $studentFile)) {
-        New-Item -ItemType Directory -Path (Split-Path -Parent $studentFile) -Force | Out-Null
-        Copy-Item -LiteralPath $template.FullName -Destination $studentFile
-    }
 }
 
 $licenses = Join-Path $runtimePath 'licenses'
@@ -109,4 +76,4 @@ foreach ($runtimePack in $runtimePacks) {
     }
 }
 
-Write-Output "BLACKPY_PUBLISHED=$destinationPath"
+Write-Output "BLACKPY_RUNTIME=$runtimePath"

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { TestHost, distributionRoot, pause, toolRoot } from "../tests/TestHost.mjs";
+import { TestHost, pause, runtimeRoot, toolRoot } from "../tests/TestHost.mjs";
 
 const seconds = Number(process.argv[2] || 15);
 assert.ok(Number.isFinite(seconds) && seconds >= 5 && seconds <= 120, "Measure 5 to 120 seconds.");
@@ -119,7 +119,7 @@ try {
     const measuredRequests = Object.entries(profile.requests).map(([endpoint, values]) => [endpoint,
         values.filter(([stamp]) => stamp >= pythonBegin && stamp <= pythonEnd).map(([, ms]) => ms),],);
     const report = {
-        measuredAt: new Date().toISOString(), distribution: distributionRoot, warmupSeconds, seconds,
+        measuredAt: new Date().toISOString(), runtime: runtimeRoot, warmupSeconds, seconds,
         mode, exchangeDelayMs: exchangeDelay * 1000,
         environment: { node: process.version, python: profile.python, platform: process.platform, arch: process.arch },
         workload: "06-physics, repeated jump and position reset",

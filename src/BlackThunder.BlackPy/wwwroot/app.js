@@ -831,7 +831,7 @@
     },);
 
     if (!token) {
-        connectionNotice = "실습 폴더의 '시작.exe'를 열어 이 화면을 시작해 주세요.";
+        connectionNotice = "VS Code에서 Python 파일을 실행해 이 화면을 다시 열어 주세요.";
     }
 
     resizeCanvas();

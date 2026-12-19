@@ -41,13 +41,11 @@ dotnet build src/BlackThunder.BlackPy/BlackThunder.BlackPy.csproj -c Release
 | `references` | 의존 라이브러리 소스를 고정한 서브모듈이다. |
 | `guidelines` | 공통 작업 기준을 고정한 서브모듈이다. |
 | `docs` | 개요·구현·사용·개발·검증 문서이다. |
-| `artifacts` | 생성된 배포본과 검증 보고서이다. Git에서 제외한다. |
+| `artifacts` | 생성된 실행부·wheel과 검증 보고서이다. Git에서 제외한다. |
 
-`Publish.ps1`은 폴더 배포본의 `실습/_blackpy/시작.exe`를 생성한다. 샘플에는 실행 파일을 생성하지 않는다. 샘플별 `_blackpy/시작.pyw`는 실행에 사용한 Python 환경의 설치된 BlackPy를 호출하며, 저장소의 빌드 결과를 대신 사용하지 않는다.
+`Build-Runtime.ps1`은 동봉 .NET 런타임·웹·Python 지원 모듈·라이선스 고지를 갖춘 실행부를 `artifacts/runtime`에 만든다. wheel 빌드와 저장소의 통합 테스트가 사용하는 중간 결과이며 학생에게 전달하는 배포본이 아니다. 샘플에는 실행 파일을 생성하지 않는다. 샘플별 `_blackpy/시작.pyw`는 실행에 사용한 Python 환경의 설치된 BlackPy를 호출하며, 저장소의 빌드 결과를 대신 사용하지 않는다.
 
 샘플 진입점의 원본은 `scripts/SampleLauncher.pyw`이다. 원본을 수정하면 각 샘플의 `_blackpy/시작.pyw`도 함께 갱신한다. `Debug.bat`은 같은 진입점을 콘솔 모드로 실행하며 설치 오류와 실행 오류를 확인하는 용도이다. 학생의 배경·캐릭터 파일과 `project.json`은 진입점 변경과 별도로 보존한다.
-
-`New-Launcher.ps1`과 `Launcher.proj`는 선택된 .NET SDK의 MSBuild 태스크에서 raw apphost를 GUI 진입점으로 만들고 관리 DLL의 상대경로를 내장한다. 생성 도구는 SDK의 런타임에서 실행하므로 PowerShell을 실행하는 .NET 버전에 묶이지 않는다. 배포 폴더를 옮겨도 상대경로로 공통 런타임을 찾는다. 생성 API의 기준은 [.NET HostWriter 구현](https://github.com/dotnet/runtime/blob/main/src/installer/managed/Microsoft.NET.HostModel/AppHost/HostWriter.cs)이다. 기존 `Debug.bat`은 콘솔 진단용으로 함께 제공한다.
 
 ## wheel 빌드와 공개
 
@@ -60,7 +58,7 @@ Windows x64에서 다음 명령을 실행한다. Python 빌드 도구는 `.cache
 python -m pip install ./artifacts/wheels/blackpy-0.1.15-py3-none-win_amd64.whl
 ```
 
-`Build-Wheel.ps1`은 Python 빌드 도구를 준비한 뒤 wheel을 생성하고 Twine으로 메타데이터를 검사한다. `wheel_hook.py`는 새 임시 경로에 `Publish.ps1`을 실행하고 그 결과의 공통 실행부와 `distribution/project`의 원본을 묶는다. 기존 `artifacts/blackpy/실습`이나 학생 프로젝트의 수정 내용은 wheel의 원본으로 사용하지 않는다.
+`Build-Wheel.ps1`은 Python 빌드 도구를 준비한 뒤 wheel을 생성하고 Twine으로 메타데이터를 검사한다. `wheel_hook.py`는 새 임시 경로에 `Build-Runtime.ps1`을 실행하고 그 결과와 `distribution/project`의 원본을 묶는다. 기존 `artifacts/runtime`이나 학생 프로젝트는 wheel의 원본으로 사용하지 않는다.
 
 wheel에는 다음 구조가 설치된다.
 
@@ -193,7 +191,7 @@ UniEngine 0.1.4는 공간 시스템의 Rapier 어댑터가 쓰는 네이티브 �
 
 ## 문서와 변경 검증
 
-기본 프로젝트는 project.json, 배경·캐릭터 파일과 편집기용 `__builtins__.pyi`로 구성한다. Publish는 artifacts/blackpy/실습에 프로젝트를, 그 아래 `_blackpy/_runtime`에 실행부와 지원 모듈을 배치한다. 기존 학생 코드·설정을 보존하고 없는 기본 파일만 추가한다. 구형 main.py만 있는 목적지는 거절하며 별도의 새 배포 경로를 사용한다. 설치형의 프로젝트 생성·실행·편집기 설정은 [Usage](Usage.md)에 있다.
+기본 프로젝트는 project.json, 배경·캐릭터 파일과 편집기용 `__builtins__.pyi`로 구성한다. `blackpy new`가 설치된 원본을 새 폴더에 복사하며 기존 파일이 있는 폴더는 거절한다. 프로젝트 생성·실행·편집기 설정은 [Usage](Usage.md)에 있다.
 
 이전 15개 놀이와 Actor·stage·playground 예제는 현재 실행부와 호환되지 않으므로 새 파일 구성·명령·이벤트 의미에 맞춰 재작성해야 한다. 실행부 배포가 외부 수업 자료를 자동 수정하지 않는다.
 
@@ -203,7 +201,7 @@ UniEngine 0.1.4는 공간 시스템의 Rapier 어댑터가 쓰는 네이티브 �
 
 README는 첫 실행과 상세 문서의 진입점이다. 개요와 구현 문서는 책임·동작·제약을 설명하며, 구체적인 API 사용은 Usage에 둔다. 테스트 계획과 실제 실행 결과는 분리한다.
 
-검증 명령과 범위는 [Testing](Testing.md)에 있다. 배포 구조·의존성·공개 API를 바꾸면 전체 테스트와 실제 배포본 검증을 수행한다. 교육 기능이나 예제를 바꾸면 학생용 HTML과 교안의 대응 여부도 확인한다.
+검증 명령과 범위는 [Testing](Testing.md)에 있다. 배포 구조·의존성·공개 API를 바꾸면 전체 테스트와 실제 wheel 설치 검증을 수행한다. 교육 기능이나 예제를 바꾸면 학생용 HTML과 교안의 대응 여부도 확인한다.
 
 ## 2026-11-25 로컬 의존성 갱신
 

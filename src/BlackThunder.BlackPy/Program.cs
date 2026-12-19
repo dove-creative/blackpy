@@ -342,14 +342,6 @@ namespace BlackThunder.BlackPy
             public static Options Parse(string[] args)
             {
                 var options = new Options();
-                var executableDirectory = Path.GetDirectoryName(Environment.ProcessPath);
-                if (executableDirectory != null && Path.GetFileName(executableDirectory) == "_blackpy")
-                    executableDirectory = Path.GetDirectoryName(executableDirectory);
-
-                if (executableDirectory != null && (File.Exists(Path.Combine(executableDirectory, "_blackpy", "project.json"))
-                    || File.Exists(Path.Combine(executableDirectory, "project.json"))))
-                    options.Project = executableDirectory;
-
                 for (int i = 0; i < args.Length; i++)
                 {
                     switch (args[i])

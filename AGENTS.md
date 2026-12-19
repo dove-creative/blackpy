@@ -57,7 +57,7 @@
 ### JavaScript와 PowerShell
 
 - JavaScript는 `conventions/02.1. dove CF Convention.md`를, PowerShell은 `conventions/02. dove Common Convention.md`를 기본 문서로 읽는다.
-- JavaScript 테스트는 Node.js 22 이상, 배포 스크립트는 PowerShell 7을 기준으로 한다.
+- JavaScript 테스트는 Node.js 22 이상, 빌드 스크립트는 PowerShell 7을 기준으로 한다.
 
 ## 의존성과 배포
 
@@ -66,13 +66,14 @@
 - UniEngine 소스 서브모듈은 접근 권한이 필요하다. 일반 빌드에 전체 서브모듈 초기화를 요구하지 않는다.
 - BlackPy가 BlackboxSystem을 직접 참조하여 최종 앱에서 UE와 같은 버전을 사용한다. 선택한 버전은 UE와 바이너리 호환성을 유지해야 한다.
 - 패키지를 갱신하면 서브모듈 커밋·버전·프로젝트 참조·`packages/source-manifest.json`·라이선스 고지를 함께 확인한다. 검증 후 참조되지 않는 이전 `.nupkg`는 제거한다.
-- 배포 스크립트는 기존 학생 Python 파일과 `project.json`을 덮어쓰거나 삭제하지 않는다. 새 기본 프로젝트 원본은 `distribution/project`이다.
-- 새 학생 프로젝트는 바깥에 학생이 편집하는 Python 파일만 두고 설정·편집기 안내·실행 도구는 `_blackpy` 폴더에 모은다. 폴더 배포본의 공통 실행부는 `실습/_blackpy/_runtime`에 두며 실습 폴더 전체를 함께 전달한다. 기존 프로젝트의 파일은 자동 이동하거나 덮어쓰지 않는다.
-- pip 설치형은 Windows x64 wheel로 배포한다. 공통 실행부·기본 프로젝트 원본을 Python 패키지 안에 두고 학생 프로젝트는 설치 경로 밖에 생성한다. wheel은 새 임시 배포본에서 만들며 학생이 편집한 배포 폴더를 패키징하지 않는다.
-- 샘플 진입점은 해당 Python 환경에 설치된 BlackPy만 사용한다. 미설치 상태에서는 설치 안내 후 종료하며 저장소의 `artifacts` 실행부로 대체하지 않는다. 폴더 배포용 진입점을 샘플에 생성하지 않는다.
+- 배포 방식은 pip 설치형 하나이다. 실행부를 학생 폴더에 넣어 전달하는 폴더 배포는 제공하지 않는다. `scripts/Build-Runtime.ps1`의 결과는 wheel 빌드와 테스트용이다.
+- 새 기본 프로젝트 원본은 `distribution/project`이다.
+- 새 학생 프로젝트는 바깥에 학생이 편집하는 Python 파일만 두고 설정·편집기 안내·실행 도구는 `_blackpy` 폴더에 모은다. 기존 프로젝트의 파일은 자동 이동하거나 덮어쓰지 않는다.
+- pip 설치형은 Windows x64 wheel로 배포한다. 공통 실행부·기본 프로젝트 원본을 Python 패키지 안에 두고 학생 프로젝트는 설치 경로 밖에 생성한다. wheel은 새 임시 경로에 빌드한 실행부로 만든다.
+- 샘플 진입점은 해당 Python 환경에 설치된 BlackPy만 사용한다. 미설치 상태에서는 설치 안내 후 종료하며 저장소의 `artifacts` 실행부로 대체하지 않는다. 샘플에 실행 파일을 생성하지 않는다.
 - PyPI 공개는 `.github/workflows/publish.yml`의 GitHub Actions Trusted Publishing을 사용한다. 등록된 저장소·워크플로·`pypi` 환경을 일치시키고 장기 PyPI API 토큰을 저장하지 않는다. 공개 작업에만 `id-token: write`를 부여하며 전체 검증을 통과한 동일 wheel을 업로드한다. 공개 실행 조건과 최초 publisher 등록 절차는 `docs/Development.md`를 따른다.
 - 새 프로젝트와 샘플의 `__builtins__.pyi`는 편집기용 명령 안내이다. 명령 경고를 없애기 위해 일반 이름 오류 진단을 끄거나 학생 코드에 프레임워크 import를 요구하지 않는다. 기존 사용자 정의 안내 파일과 편집기 설정은 보존한다.
-- 기존 단일 `main.py` 실행 방식과 15개 놀이 예제는 지원하지 않는다. 이전 학생 폴더는 자동 변환하지 않고 새 배포 폴더를 사용한다.
+- 기존 단일 `main.py` 실행 방식과 15개 놀이 예제는 지원하지 않는다. 이전 학생 폴더는 자동 변환하지 않고 새 프로젝트를 만든다.
 - 배포물에는 BlackPy와 의존 라이브러리, 동봉 런타임의 라이선스·제3자 고지를 포함한다.
 - 브라우저 저장소에 학생의 답·완료 상태나 실행 기록을 저장하지 않는다. 학생의 Python 파일 저장과 구분한다.
 

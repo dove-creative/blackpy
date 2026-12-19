@@ -2,6 +2,8 @@
 
 이 문서는 캐릭터별 스크립트 구조의 검증 범위와 재현 명령을 설명한다. 실제 통과 여부와 실행 환경은 별도의 검증 기록에 둔다.
 
+0.3.13의 폴더 배포 제거와 설치본 확인 결과는 [폴더 배포 제거 검증 기록](검증%20기록/2026-12-19%20폴더%20배포%20제거.md)에 있다.
+
 0.3.12의 세로 스크롤바와 무대 크기 확인 결과는 [무대 크기 검증 기록](검증%20기록/2026-12-19%20무대%20크기.md)에 있다.
 
 0.3.11의 같은 이름, 선택 태그, 접촉 상대 조회와 설치본 확인 결과는 [이름과 태그 검증 기록](검증%20기록/2026-12-19%20이름과%20태그.md)에 있다.
@@ -36,14 +38,14 @@
 
 ## 준비
 
-Windows x64, .NET 10 SDK, Python 3.10 이상, Node.js 22 이상, PowerShell 7을 준비한다. 테스트는 저장소 루트에서 실행한다. 통합·배포 테스트는 실제 배포본을 임시 복사하여 사용하며 학생의 실제 파일을 수정하지 않는다.
+Windows x64, .NET 10 SDK, Python 3.10 이상, Node.js 22 이상, PowerShell 7을 준비한다. 테스트는 저장소 루트에서 실행한다. 통합 테스트는 빌드한 실행부를 사용하고 설치 테스트는 빌드한 wheel을 사용한다. 프로젝트는 임시 폴더에 만들며 학생의 실제 파일을 수정하지 않는다.
 
 ```powershell
 $env:NUGET_PACKAGES = Join-Path (Get-Location) '.cache/nuget'
 ./scripts/Verify-Dependencies.ps1
 ```
 
-기본 배포 입력은 artifacts/blackpy이다. 다른 배포본은 BLACKPY_DISTRIBUTION 환경 변수로 지정한다. 해당 경로는 실습 폴더를 담은 배포 루트이다. 이전 main.py만 있는 배포 폴더는 새 실행부와 호환되지 않으므로 새 목적지에 배포한다.
+기본 실행부는 `artifacts/runtime`이다. 다른 위치에 만든 실행부는 `BLACKPY_RUNTIME` 환경 변수로 지정한다.
 
 ## 검증 범위
 
@@ -120,34 +122,23 @@ $env:NUGET_PACKAGES = Join-Path (Get-Location) '.cache/nuget'
 
 마우스 키 입력은 좌우 버튼의 눌림·유지·해제, 키보드와의 조합, 빈 무대 클릭, 왼쪽 자신 클릭의 시작·유지·종료 이벤트와의 병행, 중복 입력과 초점 상실 초기화를 검사한다. 오른쪽 입력은 클릭 대상을 정하지 않고 키 이벤트로만 전달하며, 제거한 `자신_우클릭` 함수에는 전환 방법을 안내하는지 확인한다. 버튼 해제와 조합 변경 시 이전 키 유지 이동이 즉시 취소되고 지연된 호출이 복원하지 않는지도 확인한다. 키 이름은 `마우스_왼쪽`·`마우스_오른쪽`으로 고정하고 별칭을 추가하지 않는다.
 
-다음 순서로 실행한다. .NET 테스트, Publish, wheel 빌드는 앱의 obj를 공유하므로 동시에 실행하지 않는다. 일반 테스트 뒤에는 Publish로 win-x64 배포용 복원을 다시 준비한다.
+다음 순서로 실행한다. .NET 테스트, 실행부 빌드, wheel 빌드는 앱의 obj를 공유하므로 동시에 실행하지 않는다. 일반 테스트 뒤에는 `Build-Runtime.ps1`로 win-x64용 복원을 다시 준비한다.
 
 ```powershell
 dotnet test tests/BlackThunder.BlackPy.Tests.csproj -c Release
 python -m unittest discover -s tests -p 'test_*.py'
-./scripts/Publish.ps1
+./scripts/Build-Runtime.ps1
 node --test tests/Integration.test.mjs tests/EventIntegration.test.mjs tests/PhysicsIntegration.test.mjs tests/SimulationIntegration.test.mjs tests/TextInputIntegration.test.mjs tests/BrowserLifetime.test.mjs tests/FeaturesIntegration.test.mjs tests/LifecycleIntegration.test.mjs tests/WallIntegration.test.mjs tests/ColorQueryIntegration.test.mjs tests/PositionCommandsIntegration.test.mjs tests/StateFunctionsIntegration.test.mjs
 node --test tests/Samples.test.mjs
 node --test tests/Web*.test.mjs
-node tests/Deployment.test.mjs
 ./scripts/Build-Wheel.ps1
 npm.cmd install --prefix .cache/editor-tools --no-package-lock --ignore-scripts pyright
 node --test tests/Packaging.test.mjs tests/Editor.test.mjs tests/Launchers.test.mjs tests/DirectRun.test.mjs
 ```
 
-wheel·샘플 진입점·직접 실행 테스트의 기본 입력은 `src/blackpy/__init__.py`의 현재 버전에 해당하는 `artifacts/wheels/blackpy-<버전>-py3-none-win_amd64.whl`이며 다른 wheel은 `BLACKPY_WHEEL` 환경 변수로 지정한다. 이 테스트들은 wheel 빌드 뒤에 실행하며 임시 가상환경에 로컬 wheel을 설치하므로 PyPI 계정이 필요하지 않다. `Samples.test.mjs`는 개발용 배포 실행부로 예제 코드의 동작을 확인하고, `Launchers.test.mjs`는 학생이 사용하는 설치형 진입점의 설치 전제와 실행 수명을 확인한다. `DirectRun.test.mjs`는 실제 `python 학생파일.py` 호출이 설치 전·후·제거 후에 갖는 경계와 프로젝트 실행 수명을 확인한다. 편집기 검사는 `.cache/editor-tools`의 Pyright를 사용한다. 이 도구는 개발 검증용이며 학생의 실행 의존성이 아니다.
+wheel·샘플 진입점·직접 실행 테스트의 기본 입력은 `src/blackpy/__init__.py`의 현재 버전에 해당하는 `artifacts/wheels/blackpy-<버전>-py3-none-win_amd64.whl`이며 다른 wheel은 `BLACKPY_WHEEL` 환경 변수로 지정한다. 이 테스트들은 wheel 빌드 뒤에 실행하며 임시 가상환경에 로컬 wheel을 설치하므로 PyPI 계정이 필요하지 않다. `Samples.test.mjs`는 빌드한 실행부로 예제 코드의 동작을 확인하고, `Launchers.test.mjs`는 학생이 사용하는 설치형 진입점의 설치 전제와 실행 수명을 확인한다. `DirectRun.test.mjs`는 실제 `python 학생파일.py` 호출이 설치 전·후·제거 후에 갖는 경계와 프로젝트 실행 수명을 확인한다. 편집기 검사는 `.cache/editor-tools`의 Pyright를 사용한다. 이 도구는 개발 검증용이며 학생의 실행 의존성이 아니다.
 
-다른 목적지에 만든 배포본은 다음과 같이 검증한다.
-
-```powershell
-./scripts/Publish.ps1 -Destination 'C:/Classroom/blackpy-new'
-$env:BLACKPY_DISTRIBUTION = 'C:/Classroom/blackpy-new'
-node --test tests/Integration.test.mjs tests/EventIntegration.test.mjs tests/PhysicsIntegration.test.mjs tests/SimulationIntegration.test.mjs tests/TextInputIntegration.test.mjs tests/BrowserLifetime.test.mjs tests/FeaturesIntegration.test.mjs tests/LifecycleIntegration.test.mjs tests/WallIntegration.test.mjs tests/ColorQueryIntegration.test.mjs tests/PositionCommandsIntegration.test.mjs tests/StateFunctionsIntegration.test.mjs
-node --test tests/Samples.test.mjs
-node tests/Deployment.test.mjs
-```
-
-다른 폴더 배포본을 지정해도 샘플 진입점 검사의 설치 원본은 `BLACKPY_WHEEL`로 지정한 wheel이다. 샘플 진입점이 `BLACKPY_DISTRIBUTION`이나 저장소의 실행부를 설치 대체물로 사용해서는 안 된다.
+샘플 진입점은 `BLACKPY_RUNTIME`이나 저장소의 실행부를 설치 대체물로 사용해서는 안 된다. `Packaging.test.mjs`는 .NET을 찾을 수 없는 환경에서 설치본을 실행하여 동봉 런타임만으로 시작하는지도 확인한다.
 
 15개 놀이 전용 ActivityDeployment 테스트는 폐기된 형식에 대한 검사이므로 새 전체 테스트에 포함하지 않는다.
 
@@ -155,10 +146,10 @@ node tests/Deployment.test.mjs
 
 ## 프레임 성능 검증
 
-실제 60Hz 처리율은 경과 시간을 지정하는 시간·물리 기능 테스트와 별도로 측정한다. 위의 전체 테스트는 그대로 수행하며, 성능 측정은 전체 테스트나 CI의 필수 실행 명령에 포함하지 않는다. 새 Release 배포본을 지정하고 다른 빌드·테스트가 실행되지 않는 상태에서 다음 명령을 실행한다.
+실제 60Hz 처리율은 경과 시간을 지정하는 시간·물리 기능 테스트와 별도로 측정한다. 위의 전체 테스트는 그대로 수행하며, 성능 측정은 전체 테스트나 CI의 필수 실행 명령에 포함하지 않는다. 새로 빌드한 실행부를 지정하고 다른 빌드·테스트가 실행되지 않는 상태에서 다음 명령을 실행한다.
 
 ```powershell
-$env:BLACKPY_DISTRIBUTION = Join-Path (Get-Location) 'artifacts/blackpy'
+$env:BLACKPY_RUNTIME = Join-Path (Get-Location) 'artifacts/runtime'
 node scripts/Measure-FrameRate.mjs 20
 node scripts/Measure-FrameRate.mjs 20 slow
 ```
@@ -167,7 +158,7 @@ node scripts/Measure-FrameRate.mjs 20 slow
 
 처음 3초의 준비 시간을 제외한 Python 교환 완료와 WebSocket 장면 전달의 평균 빈도, 간격의 평균·중앙값·95백분위·최댓값과 1/30초를 넘은 횟수를 각각 기록한다. 목표 범위 58.5~61.5FPS는 WebSocket 장면 전달에만 적용한다. `pythonLogic`은 학생 코드와 상태 교환의 처리 빈도를 관찰하는 값이며 60Hz 통과 기준이 아니다. 두 조건에서 장면 전달을 측정하여 Python 처리 속도와 C# 갱신의 독립성을 확인한다.
 
-결과는 `artifacts/test-results/frame-rate-<시각>/report.json`에 저장한다. 실행 환경·배포본·측정 시간·모드와 목표 범위 충족 여부를 검증 기록에 함께 남긴다. 이 측정은 WebSocket 장면 전달을 확인하며, 브라우저 canvas의 실제 화면 표시 FPS를 측정한 결과가 아니다.
+결과는 `artifacts/test-results/frame-rate-<시각>/report.json`에 저장한다. 실행 환경·실행부·측정 시간·모드와 목표 범위 충족 여부를 검증 기록에 함께 남긴다. 이 측정은 WebSocket 장면 전달을 확인하며, 브라우저 canvas의 실제 화면 표시 FPS를 측정한 결과가 아니다.
 
 ## 공개 워크플로 검증
 

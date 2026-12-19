@@ -53,11 +53,21 @@ with zipfile.ZipFile(sys.argv[1]) as wheel:
     const source = 'import sys\ndef 시작했을_때():\n    print(sys.executable)\n    말하기("wheel에서 실행", 시간=None)\n    위치_정하기(23, 45)\n';
     await writeFile(path.join(workspace, "고양이.py"), source);
     const host = new TestHost();
+    // Hide every .NET installation so only the bundled runtime can start the host.
+    const windows = process.env.SystemRoot || "C:\\Windows";
+    const isolated = Object.fromEntries(Object.entries(process.env)
+        .filter(([name]) => name.toLowerCase() !== "path" && !name.toUpperCase().startsWith("DOTNET_")),);
+    Object.assign(isolated, {
+        PATH: [path.join(windows, "System32"), windows].join(path.delimiter),
+        DOTNET_ROOT: path.join(root, "missing-dotnet"), DOTNET_ROOT_X64: path.join(root, "missing-dotnet"),
+        DOTNET_MULTILEVEL_LOOKUP: "0", PYTHON_EXE: "deliberately-invalid-python", PYTHONUTF8: "1",
+    },);
+    assert.throws(() => execFileSync(path.join(windows, "System32", "where.exe"), ["dotnet"],
+        { cwd: root, env: isolated, stdio: "ignore" },),);
 
     try {
         await host.open({ workspace, executable: command,
-            args: ["run", workspace, "--no-browser"],
-            env: { ...process.env, PYTHON_EXE: "deliberately-invalid-python", PYTHONUTF8: "1" }, },);
+            args: ["run", workspace, "--no-browser"], env: isolated, },);
         await host.run();
         await host.wait(() => host.sprite("고양이")?.x === 23 &&
             host.text().includes(python), "installed interpreter and Korean commands",);
