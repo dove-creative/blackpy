@@ -270,12 +270,6 @@ namespace BlackThunder.BlackPy
             {
                 if (horizontal) command.X = -command.X;
                 else command.Y = -command.Y;
-                if (command.TargetSpeed > 0)
-                {
-                    var state = _actors[id].State;
-                    if (horizontal) command.TargetX = 2 * state.X - command.TargetX;
-                    else command.TargetY = 2 * state.Y - command.TargetY;
-                }
                 command.Rotation = -command.Rotation;
             }
         }
@@ -311,23 +305,7 @@ namespace BlackThunder.BlackPy
                 if (motion.Elapsed + 1e-12 >= command.Duration) finished.Add(motion);
             }
 
-            foreach (Rate rate in _rates.Values)
-            {
-                var command = rate.Command;
-                AddChange(command, delta);
-                if (command.TargetSpeed <= 0) continue;
-
-                // Use the live pose even when several physics steps run between Python updates.
-                var state = _actors[command.Id].State;
-                var dx = command.TargetX - state.X;
-                var dy = command.TargetY - state.Y;
-                var distance = Math.Sqrt(dx * dx + dy * dy);
-                if (distance == 0) continue;
-
-                var fraction = Math.Min(1, command.TargetSpeed * delta / distance);
-                var old = changes[command.Id];
-                changes[command.Id] = (old.X + dx * fraction, old.Y + dy * fraction, old.Heading, old.Forward);
-            }
+            foreach (Rate rate in _rates.Values) AddChange(rate.Command, delta);
             var commands = new List<PhysicsCommand>();
             foreach (var entry in changes)
             {
@@ -719,9 +697,6 @@ namespace BlackThunder.BlackPy
                 }
                 else if (command.Kind == "rate")
                 {
-                    Number(command.TargetX, -100000, 100000, "목표 가로 위치");
-                    Number(command.TargetY, -100000, 100000, "목표 세로 위치");
-                    Number(command.TargetSpeed, 0, double.MaxValue, "목표 이동 속도");
                     if (command.Source == null || command.Source.Length > 100 || command.Generation < 0
                         || command.Revision < 0 || !(command.Source.StartsWith("key:", StringComparison.Ordinal)
                             || command.Source == "keyboard" || command.Source == "pointer" || command.Source == "update"
@@ -754,7 +729,6 @@ namespace BlackThunder.BlackPy
         {
             Id = command.Id, Kind = command.Kind, X = command.X, Y = command.Y, Mode = command.Mode,
             Token = command.Token, Duration = command.Duration, Rotation = command.Rotation,
-            TargetX = command.TargetX, TargetY = command.TargetY, TargetSpeed = command.TargetSpeed,
             Forward = command.Forward, Trigger = command.Trigger,
             Source = command.Source, Generation = command.Generation, Revision = command.Revision,
         };

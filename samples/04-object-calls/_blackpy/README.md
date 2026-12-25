@@ -4,7 +4,7 @@
 
 ## 실행
 
-[샘플 실행 안내](../../README.md)에 따라 BlackPy를 설치한다. 저장소 루트에서 `python -m blackpy run ./samples/04-object-calls`로 열고 시작을 누른다. 예제 폴더의 `_blackpy/시작.pyw`를 더블클릭해도 된다.
+BlackPy 0.1.18 이상을 설치하고 이 폴더의 `시작.pyw`를 실행한다. 저장소 루트에서는 `python -m blackpy run ./samples/04-object-calls`로 연다.
 
 ## 조작과 예상 결과
 

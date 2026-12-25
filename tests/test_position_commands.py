@@ -1,4 +1,4 @@
-"""위치 입력과 즉시 배치, 한 번의 이동, 매 갱신 목표 추적을 검증합니다."""
+"""위치 입력 두 형식과 즉시 배치·유한 이동의 실행 경계를 검증합니다."""
 
 import asyncio
 import unittest
@@ -187,114 +187,28 @@ class PositionCommandsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(actor.position, (60, 80))
         self.assertEqual(runtime.motions, [])
 
-    async def test_held_motion_steps_only_as_far_as_the_target(self):
+    async def test_continuous_context_still_uses_one_finite_motion(self):
         runtime = await self.prepare()
         actor = runtime.actors[0]
         context = EXECUTION.set((True, 0.1))
         try:
-            await actor.move_to((100, 0))
-            self.assertEqual(actor.position, (20, 0))
-            await actor.move_to(21, 0, 기다리기=False)
-            self.assertEqual(actor.position, (21, 0))
+            movement = asyncio.create_task(actor.move_to((100, 0)))
         finally:
             EXECUTION.reset(context)
-        self.assertEqual(runtime.motions, [])
+        await settle()
+        self.assertEqual(len(runtime.motions), 1)
         self.assertEqual(runtime.update_rates, {})
-
-    async def test_update_tracks_the_latest_position_without_stacking_or_turning(self):
-        runtime = await self.prepare(
-            '차 = 객체_가져오기("자동차")\n전역.횟수 = 0\n'
-            'def 업데이트될_때():\n    위치로_가기(차.위치_가져오기())\n    전역.횟수 += 1\n',
-            other_source="",
-        )
-        actor, car = runtime.actors
-        actor.speed = 0.5
-        actor.look(120)
-        runtime.start()
-        await settle()
-        await tick(runtime, 0)
-        self.assertEqual(runtime.global_variables.횟수, 1)
-        car.set_position(10, 5)
-        await tick(runtime, 0.1)
-        self.assertEqual(actor.position, (10, 0))
-        await tick(runtime, 0.1)
-        await tick(runtime, 0.1)
-        self.assertEqual(actor.position, (10, 5))
-        self.assertEqual(actor.heading, 120)
-        self.assertEqual(runtime.global_variables.횟수, 4)
-        self.assertEqual(runtime.motions, [])
-
-    async def test_update_without_a_target_clears_the_previous_trip(self):
-        runtime = await self.prepare(
-            '전역.추적 = True\ndef 업데이트될_때():\n'
-            '    if 전역.추적:\n        위치로_가기(100, 0)\n',
-        )
-        runtime.start()
-        await settle()
-        await tick(runtime, 0)
-        runtime.global_variables.추적 = False
-        await tick(runtime, 0.1)
-        await tick(runtime, 1)
-        self.assertEqual(runtime.actors[0].position, (20, 0))
-
-    async def test_switching_to_wait_clears_tracking_and_runs_two_legs_in_order(self):
-        runtime = await self.prepare(
-            '전역.기록 = []\ndef 업데이트될_때():\n'
-            '    if not 전역.기록:\n        위치로_가기(100, 0)\n'
-            '        전역.기록.append("추적")\n        return\n'
-            '    위치로_가기(20, 50, 기다리기=True)\n    전역.기록.append(위치_가져오기())\n'
-            '    위치로_가기((20, -50), 기다리기=True)\n    전역.기록.append(위치_가져오기())\n',
-        )
-        runtime.start()
-        await settle()
-        await tick(runtime, 0)
-        await tick(runtime, 0.1)
         await tick(runtime, 0.25)
-        await tick(runtime, 0.5)
-        self.assertEqual(runtime.global_variables.기록, ["추적", (20, 50), (20, -50)])
-
-    async def test_nonblocking_start_keeps_the_stage_alive_until_the_trip_finishes(self):
-        runtime = await self.prepare(
-            'def 시작했을_때():\n    위치로_가기(100, 0, 기다리기=False)\n'
-            '    전역.바로 = 위치_가져오기()\n',
-        )
-        runtime.start()
-        await settle()
-        self.assertEqual(runtime.global_variables.바로, (0, 0))
-        self.assertFalse(runtime.finish_if_idle())
+        self.assertEqual(actor.position, (50, 0))
+        self.assertFalse(movement.done())
         await tick(runtime, 0.25)
-        self.assertEqual(runtime.actors[0].position, (50, 0))
-        await tick(runtime, 0.25)
-        self.assertEqual(runtime.actors[0].position, (100, 0))
-        self.assertTrue(runtime.finish_if_idle())
+        await movement
+        self.assertEqual(actor.position, (100, 0))
 
-    async def test_delete_before_exchange_cancels_the_nonblocking_trip(self):
-        runtime = await self.prepare()
-        runtime.remote_exchange = object()
-        runtime.start()
-        actor = runtime.actors[0]
-        await actor.move_to(100, 0, 기다리기=False)
-        self.assertFalse(runtime.finish_if_idle())
-        await actor.delete()
-        await settle()
-        self.assertEqual(runtime.remote_motions, {})
-        self.assertFalse(runtime.tasks)
-        self.assertFalse(runtime.actors)
-
-    async def test_wait_requires_a_boolean_keyword(self):
-        runtime = await self.prepare()
-        actor = runtime.actors[0]
-        for invalid in (0, 1, None, "False"):
-            with self.assertRaisesRegex(TypeError, "기다리기"):
-                await actor.move_to(1, 2, 기다리기=invalid)
-        with self.assertRaises(TypeError):
-            await actor.move_to(1, 2, False)
-        self.assertEqual(runtime.motions, [])
-
-    async def test_explicit_wait_in_update_allows_other_events_to_continue(self):
+    async def test_update_waits_for_destination_and_other_events_can_continue(self):
         runtime = await self.prepare(
             '전역.기록 = []\ndef 업데이트될_때():\n    전역.기록.append("출발")\n'
-            '    위치로_가기((100, 0), 기다리기=True)\n    전역.기록.append("도착")\n'
+            '    위치로_가기((100, 0))\n    전역.기록.append("도착")\n'
             'def 키_누름(키):\n    전역.기록.append(키)\n',
         )
         runtime.start()
