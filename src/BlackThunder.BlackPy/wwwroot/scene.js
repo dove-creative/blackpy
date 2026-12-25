@@ -6,6 +6,7 @@
     const height = 600;
     const outline = "#294b4b";
     const backgroundCache = new Map();
+    const characters = window.BlackPyCharacters;
 
     function path(context, commands, fill, stroke = null, lineWidth = 3) {
         const shape = new Path2D(commands);
@@ -254,120 +255,6 @@
         return layer;
     }
 
-    function drawCar(context, color) {
-        path(context, "M-46 10L-40-13H-21L-7-36H21L37-12L47-5V24H-46Z", color, outline);
-        path(context, "M-16-13L-3-30H16L29-13Z", "#d9f1f0", outline, 2);
-        line(context, [[8, -28], [8, -12]], outline, 2);
-        rounded(context, -45, 12, 92, 15, 6, color, outline);
-        rounded(context, 37, -3, 10, 8, 2, "#fff0b6");
-        ellipse(context, -27, 26, 13, 14, outline);
-        ellipse(context, 29, 26, 13, 14, outline);
-        ellipse(context, -27, 26, 6, 6, "#e3e9d9");
-        ellipse(context, 29, 26, 6, 6, "#e3e9d9");
-        line(context, [[-12, 0], [-3, 0]], outline, 2);
-    }
-
-    function drawCat(context, color) {
-        path(context, "M-28 12Q-48 14-44-16Q-40-26-34-19Q-39-1-27 0Z", color, outline);
-        ellipse(context, -9, 14, 27, 23, color, outline);
-        path(context, "M5-6L4-36L20-26L37-35L43-9Q52 15 29 19Q5 20 5-6Z", color, outline);
-        path(context, "M10-29L11-15L18-23Z M30-24L37-28L39-15Z", "#f3bbad");
-        ellipse(context, 30, -7, 3, 4, outline);
-        ellipse(context, 45, 3, 4, 3, "#b56c63");
-        line(context, [[34, 9], [47, 13]], outline, 2);
-        line(context, [[-23, 30], [-23, 41], [-12, 41]], outline, 5);
-        line(context, [[10, 29], [10, 41], [21, 41]], outline, 5);
-        line(context, [[-17, -2], [-12, 6]], "#ffffff70", 4);
-        line(context, [[-4, -7], [1, 3]], "#ffffff70", 4);
-    }
-
-    function drawRabbit(context, color) {
-        ellipse(context, -36, 23, 13, 13, "#fff9ee", outline);
-        ellipse(context, -9, 18, 29, 23, color, outline);
-        ellipse(context, 10, -25, 8, 24, color, outline);
-        ellipse(context, 27, -25, 8, 24, color, outline);
-        ellipse(context, 10, -28, 3, 14, "#e8b1b0");
-        ellipse(context, 27, -28, 3, 14, "#e8b1b0");
-        ellipse(context, 25, 1, 22, 21, color, outline);
-        ellipse(context, 33, -3, 3, 4, outline);
-        ellipse(context, 46, 6, 4, 3, "#b67472");
-        rounded(context, -26, 32, 25, 11, 5, color, outline);
-        rounded(context, 10, 31, 25, 11, 5, color, outline);
-    }
-
-    function drawBall(context, color) {
-        ellipse(context, 0, 0, 46, 46, color, outline);
-        context.save();
-        context.beginPath();
-        context.arc(0, 0, 46, 0, Math.PI * 2);
-        context.clip();
-        line(context, [[-48, 0], [48, 0]], outline, 3);
-        line(context, [[0, -48], [0, 48]], outline, 3);
-        context.strokeStyle = outline;
-        context.lineWidth = 3;
-        context.beginPath();
-        context.ellipse(-44, 0, 24, 52, 0, 0, Math.PI * 2);
-        context.ellipse(44, 0, 24, 52, 0, 0, Math.PI * 2);
-        context.stroke();
-        ellipse(context, -17, -21, 11, 7, "#ffffff36");
-        context.restore();
-    }
-
-    function drawBat(context, color) {
-        path(context, "M-9-7Q-28-36-48-21Q-33-12-47 9Q-24-5-20 24L-5 9Z", color, outline);
-        path(context, "M9-7Q28-36 48-21Q33-12 47 9Q24-5 20 24L5 9Z", color, outline);
-        path(context, "M-14-11L-15-32L-3-22L9-31L15-9Q23 22 0 30Q-23 22-14-11Z", color, outline);
-        ellipse(context, -6, -4, 4, 5, "#fff8df");
-        ellipse(context, 8, -4, 4, 5, "#fff8df");
-        ellipse(context, -5, -3, 2, 3, outline);
-        ellipse(context, 9, -3, 2, 3, outline);
-        path(context, "M-5 10Q2 17 9 10", "#edb6ac", outline, 2);
-    }
-
-    function drawGhost(context, color) {
-        path(context, "M-40 42V-6Q-40-46 0-46Q40-46 40-6V42L20 30 0 42-20 30Z", color, outline);
-        ellipse(context, -14, -6, 5, 8, outline);
-        ellipse(context, 14, -6, 5, 8, outline);
-        path(context, "M-12 15Q0 29 12 15", "#eeb8ba", outline, 2);
-    }
-
-    function drawStar(context, color) {
-        path(context, "M0-47L14-16 47-14 23 10 29 44 0 27-29 44-23 10-47-14-14-16Z", color, outline);
-        ellipse(context, -10, -2, 3, 5, outline);
-        ellipse(context, 10, -2, 3, 5, outline);
-    }
-
-    function drawBasket(context, color) {
-        path(context, "M-46-25L-34 43H34L46-25Z", color, outline);
-        rounded(context, -49, -34, 98, 16, 6, "#f4d6a8", outline);
-        line(context, [[-23, -15], [-17, 34]], "#f4d6a8", 5);
-        line(context, [[0, -15], [0, 34]], "#f4d6a8", 5);
-        line(context, [[23, -15], [17, 34]], "#f4d6a8", 5);
-    }
-
-    function drawPaddle(context, color) {
-        rounded(context, -48, -43, 96, 86, 12, color, outline);
-        rounded(context, -36, -26, 72, 16, 7, "#ffffff75");
-    }
-
-    function drawRocket(context, color) {
-        path(context, "M-33-25L-47-44-5-29Q27-27 48 0Q27 27-5 29L-47 44-33 25Z", color, outline);
-        ellipse(context, 13, 0, 15, 21, "#c4edf1", outline);
-        path(context, "M-35-17L-49 0-35 17Z", "#f5b45e", outline);
-    }
-
-    function drawFlag(context, color) {
-        line(context, [[-27, 44], [-27, -45]], outline, 6);
-        path(context, "M-24-44H43L18-13 43 14H-24Z", color, outline);
-        ellipse(context, -21, 44, 26, 5, "#6a9a79");
-    }
-
-    function drawPlanet(context, color) {
-        ellipse(context, 0, 0, 43, 43, color, outline);
-        path(context, "M-30-26L-9-32 1-12-12 2-36-4Z M10 13L29 4 37 21 19 35 3 29Z", "#86bb8c");
-        ellipse(context, -16, -19, 8, 5, "#ffffff65");
-    }
-
     const effectCache = new Map();
 
     function effectImage(sprite, image) {
@@ -411,13 +298,7 @@
 
     function drawSprite(context, sprite, image = null, showLabels = true) {
         if (sprite.active === false || !sprite.visible) return;
-        const painters = {
-            car: drawCar, cat: drawCat, rabbit: drawRabbit, ball: drawBall, bat: drawBat,
-            ghost: drawGhost, star: drawStar, basket: drawBasket, paddle: drawPaddle,
-            rocket: drawRocket, flag: drawFlag, planet: drawPlanet,
-        };
-        const defaults = { car: "#dc806c", cat: "#f0bd63", rabbit: "#f7eadc", ball: "#e8a15e", bat: "#a89bc5" };
-        const painter = painters[sprite.kind] || drawCat;
+        const kind = characters.has(sprite.kind) ? sprite.kind : "cat";
         const x = width / 2 + sprite.x;
         const y = height / 2 - sprite.y;
 
@@ -426,8 +307,6 @@
         context.rotate(-(sprite.heading + (sprite.drawingHeadingOffset ?? 0)) * Math.PI / 180);
         context.scale(sprite.width / 100 * (sprite.flipHorizontal ? -1 : 1),
             sprite.height / 100 * (sprite.flipVertical ? -1 : 1),);
-        context.lineJoin = "round";
-        context.lineCap = "round";
         context.globalAlpha = sprite.opacity ?? 1;
         if ((sprite.tint && sprite.tint.toUpperCase() !== "#FFFFFF") || sprite.hue) {
             const { layer, raster } = effectImage(sprite, image);
@@ -437,7 +316,9 @@
             // A project image fills the same box as the built-in drawing of its kind.
             context.drawImage(image, -50, -50, 100, 100);
         } else {
-            painter(context, sprite.color || defaults[sprite.kind] || defaults.cat);
+            // The stage canvas holds at most two pixels for one stage unit.
+            const detail = characters.detail(kind, sprite.width, sprite.height) * 2;
+            characters.draw(context, kind, sprite.color, 100, 100, detail);
         }
         context.restore();
 
@@ -535,19 +416,11 @@
         if (asset.kind === "background") {
             pixels.drawImage(background(asset.name), 0, 0, width, height);
         } else if (asset.kind === "sprite") {
-            const colors = {
-                car: "#ef7857", cat: "#ffbb55", rabbit: "#f0e9ff", ball: "#f78d38",
-                bat: "#9a85d9", ghost: "#ddd9ff", star: "#ffd65a", basket: "#c88d50",
-                paddle: "#479cb3", rocket: "#e5846c", flag: "#76bc73", planet: "#6aa7d5",
-            };
-            if (!colors[asset.name]) throw new Error("준비된 캐릭터 그림을 사용해 주세요.");
+            if (!characters.has(asset.name)) throw new Error("준비된 캐릭터 그림을 사용해 주세요.");
             // Keep the nominal sprite box and the strokes outside it in the same coordinate system.
             pixels.translate(layer.width / 2, layer.height / 2);
             pixels.scale(layer.width / (padding * 200), layer.height / (padding * 200));
-            drawSprite(pixels, {
-                kind: asset.name, color: colors[asset.name], visible: true,
-                x: -width / 2, y: height / 2, width: 100, height: 100, heading: 0,
-            }, null, false);
+            characters.paint(pixels, asset.name, null, 100, 100);
         } else {
             pixels.drawImage(image, 0, 0, layer.width, layer.height);
         }

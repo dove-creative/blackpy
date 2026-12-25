@@ -12,9 +12,9 @@ sys.path.insert(0, str(ROOT / "distribution"))
 from _blackpy_runtime import ProjectRuntime
 
 
-def make_runtime(actor_source="", background_source="", other_source=None, **kwargs):
+def make_runtime(actor_source="", background_source="", other_source=None, settings=None, **kwargs):
     sources = {"배경.py": background_source, "고양이.py": actor_source}
-    actors = [{"name": "고양이", "file": "고양이.py", "kind": "cat"}]
+    actors = [{"name": "고양이", "file": "고양이.py", "kind": "cat", **(settings or {})}]
     if other_source is not None:
         sources["자동차.py"] = other_source
         actors.append({"name": "자동차", "file": "자동차.py", "kind": "car", "x": 200})

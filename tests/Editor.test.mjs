@@ -32,6 +32,7 @@ test("installed commands work outside a workspace while ordinary diagnostics and
         + "    힘_작용하기(90, 6)\n    정지하기()\n    말하기(\"점수\", 3, 시간=1.5)\n    print(len(\"공\"), int(\"1\"))\n"
         + "    print(누른_키들_가져오기(), 위치_가져오기(\"마우스\"))\n"
         + '    위치_정하기((1, 2))\n    위치_정하기(1, 2)\n    위치로_가기((3, 4))\n    위치로_가기(3, 4)\n'
+        + '    위치로_가기((3, 4), 기다리기=False)\n    위치로_가기(3, 4, 기다리기=True)\n'
         + '    공 = 객체_가져오기("공")\n    공.위치_정하기((1, 2))\n    공.위치_정하기(3, 4)\n'
         + '    좌표: tuple[float, float] = 공.위치_가져오기()\n'
         + '    뒤집기("가로")\n    뒤집기("세로", 옵션="물리")\n    뒤집기("가로", 옵션="모양만")\n'
@@ -121,10 +122,11 @@ test("position command overloads reject malformed coordinates", async () => {
         'def 시작했을_때():\n    위치_정하기(1)\n    위치로_가기((1, 2, 3))\n'
         + '    위치_정하기("가로", 2)\n    위치로_가기(1, "세로")\n'
         + '    객체_가져오기("공").위치_정하기(1)\n    객체_가져오기("공").위치_정하기(1, "세로")\n'
-        + '    객체_가져오기("공").위치_가져오기("마우스")\n',);
+        + '    객체_가져오기("공").위치_가져오기("마우스")\n'
+        + '    위치로_가기((1, 2), 기다리기="True")\n    위치로_가기(1, 2, False)\n',);
     const result = analyze(directory);
-    assert.ok(result.summary.errorCount >= 7, JSON.stringify(result.generalDiagnostics));
-    for (let line = 1; line <= 7; line++) {
+    assert.ok(result.summary.errorCount >= 9, JSON.stringify(result.generalDiagnostics));
+    for (let line = 1; line <= 9; line++) {
         assert.ok(result.generalDiagnostics.some(item => item.range.start.line === line));
     }
 },);

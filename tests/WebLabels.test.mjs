@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import vm from "node:vm";
+import { rendererSource } from "./SceneSandbox.mjs";
 
-const source = await readFile(new URL("../src/BlackThunder.BlackPy/wwwroot/scene.js", import.meta.url), "utf8");
 
 test("project label visibility hides nameplates while preserving speech and actor names", () => {
     const sandbox = { window: {} };
     vm.createContext(sandbox);
-    vm.runInContext(source, sandbox);
+    vm.runInContext(rendererSource, sandbox);
     const text = [];
     const context = new Proxy({
         measureText: value => ({ width: value.length * 10 }),

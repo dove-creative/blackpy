@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import vm from "node:vm";
+import { DOMMatrix, Path2D, rendererSource } from "./SceneSandbox.mjs";
 
 const require = createRequire(import.meta.url);
 const { categories, availableCards, copyCode, previewScene } =
@@ -42,6 +42,7 @@ test("one common palette exposes all commands and marks actor-only cards", () =>
     assert.match(type.note, /py 파일 이름/);
     assert.ok(codes.includes("def 닿는_중_종료(상대):\n    pass"));
     assert.ok(["위치_가져오기()", "위치_정하기(0, 0)", "위치로_가기(100, 0)",
+        "위치로_가기(100, 0, 기다리기=True)",
         "방향_가져오기()", "속도_가져오기()", "크기_가져오기()", "가시성_가져오기()", "속도_변경(1)", "가시성_설정(True)",
         "크기_정하기(1)", "크기_키우기(0.1)",].every(code => codes.includes(code)),);
     assert.ok(codes.every(code => !/^(위치|방향|속도|크기|가시성|배경|물리|무게|중력)\s*=/.test(code)));
@@ -196,6 +197,13 @@ test("preview reflects configured actor order, scale, heading and visibility bef
     assert.equal(scene.sprites[2].visible, false);
 },);
 
+test("preview keeps an actor upright when its configured heading points left", () => {
+    const headings = [0, 90, 135, 180, -180, 270, 540];
+    const scene = previewScene({ actors: headings.map(heading => ({ name: "자동차", kind: "car", heading })) });
+    assert.deepEqual(scene.sprites.map(sprite => sprite.heading), headings);
+    assert.deepEqual(scene.sprites.map(sprite => sprite.flipVertical), [false, false, true, true, true, false, true]);
+},);
+
 test("renderer mirrors each local artwork axis without mirroring labels or speech", async () => {
     const scales = [];
     const rotations = [];
@@ -216,11 +224,10 @@ test("renderer mirrors each local artwork axis without mirroring labels or speec
         fillText(text) { textCalls.push({ text, transforms: [...transforms] }); },
     },);
     const context = vm.createContext({
-        window: {}, Path2D: class {},
+        window: {}, Path2D, DOMMatrix,
         document: { createElement: () => ({ getContext: fakeContext }) },
     },);
-    const source = await readFile(new URL("../src/BlackThunder.BlackPy/wwwroot/scene.js", import.meta.url), "utf8");
-    vm.runInContext(source, context);
+    vm.runInContext(rendererSource, context);
     for (const [horizontal, vertical, expected, drawingHeadingOffset] of [
         [false, false, [0.8, 0.6]], [true, false, [-0.8, 0.6]],
         [false, true, [0.8, -0.6]], [true, true, [-0.8, -0.6]],
@@ -251,11 +258,10 @@ test("renderer draws project images in place of the matching background and acto
         drawImage: (image, ...box) => drawn.push({ image, box }),
     }, { get(target, name) { return name in target ? target[name] : () => {}; } },);
     const context = vm.createContext({
-        window: {}, Path2D: class {},
+        window: {}, Path2D, DOMMatrix,
         document: { createElement: () => ({ getContext: fakeContext }) },
     },);
-    const source = await readFile(new URL("../src/BlackThunder.BlackPy/wwwroot/scene.js", import.meta.url), "utf8");
-    vm.runInContext(source, context);
+    vm.runInContext(rendererSource, context);
     const stage = { name: "stage" };
     const rocket = { name: "rocket" };
     const sprites = [
@@ -268,7 +274,9 @@ test("renderer draws project images in place of the matching background and acto
     assert.equal(drawn[0].image, stage);
     assert.deepEqual(drawn[0].box, [0, 0, 800, 600]);
     assert.deepEqual(drawn.filter(call => call.image === rocket).map(call => call.box), [[-50, -50, 100, 100]]);
-    assert.equal(drawn.length, 2);
+    // The cat has no project image, so only its prepared built-in picture follows the rocket.
+    assert.equal(drawn.length, 3);
+    assert.equal(drawn[1].image, rocket);
 
     // Runtime clones reuse registered artwork without a configured actor ID.
     images.byName = new Map([["로켓.png", rocket]]);
@@ -296,11 +304,10 @@ test("renderer wraps speech inside stage edges and omits hidden actor speech", a
         createLinearGradient: () => ({ addColorStop() {} }),
     }, { get(target, name) { return name in target ? target[name] : () => {}; } },);
     const context = vm.createContext({
-        window: {}, Path2D: class {},
+        window: {}, Path2D, DOMMatrix,
         document: { createElement: () => ({ getContext: fakeContext }) },
     },);
-    const source = await readFile(new URL("../src/BlackThunder.BlackPy/wwwroot/scene.js", import.meta.url), "utf8");
-    vm.runInContext(source, context);
+    vm.runInContext(rendererSource, context);
     context.window.BlackPySceneRenderer.draw(fakeContext(), {
         background: "plain",
         sprites: [

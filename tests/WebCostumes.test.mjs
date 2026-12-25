@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import vm from "node:vm";
+import { DOMMatrix, Path2D, rendererSource } from "./SceneSandbox.mjs";
 
 const require = createRequire(import.meta.url);
 const { categories, availableCards, previewScene } =
     require("../src/BlackThunder.BlackPy/wwwroot/palette.js");
-const source = await readFile(new URL("../src/BlackThunder.BlackPy/wwwroot/scene.js", import.meta.url), "utf8");
 
 test("new event and appearance commands are discoverable in their agreed groups", () => {
     const events = availableCards("events");
@@ -63,9 +62,9 @@ function renderer() {
         scale: (...values) => transformations.push(["scale", ...values]),
     }, { get: (target, key) => key in target ? target[key] : () => {} });
     const sandbox = vm.createContext({
-        window: {}, Path2D: class {}, document: { createElement: () => ({ getContext: fakeContext }) },
+        window: {}, Path2D, DOMMatrix, document: { createElement: () => ({ getContext: fakeContext }) },
     });
-    vm.runInContext(source, sandbox);
+    vm.runInContext(rendererSource, sandbox);
     return { draw: sandbox.window.BlackPySceneRenderer.draw, context: fakeContext(), drawn, text, transformations };
 }
 

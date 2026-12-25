@@ -28,6 +28,16 @@ class FlipTests(unittest.IsolatedAsyncioTestCase):
                 self.assertAlmostEqual(actor.heading, heading)
                 self.assertIs(actor.snapshot()["flipVertical"], mirrored)
 
+    async def test_configured_heading_starts_in_an_upright_pose(self):
+        for heading, mirrored in (
+            (0, False), (90, False), (135, True), (180, True), (-180, True), (270, False), (540, True),
+        ):
+            with self.subTest(heading=heading):
+                runtime = await self.prepare(settings={"heading": heading})
+                pose = runtime.actors[0].snapshot()
+                self.assertAlmostEqual(pose["heading"], heading % 360)
+                self.assertIs(pose["flipVertical"], mirrored)
+
     async def test_turn_after_look_rotates_the_whole_pose(self):
         runtime = await self.prepare('def 시작했을_때():\n    바라보기(180)\n    오른쪽_돌기(180)\n')
         runtime.start()

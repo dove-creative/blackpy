@@ -12,6 +12,7 @@ import linecache
 import math
 import os
 from pathlib import Path
+import sys
 import time
 import tokenize
 import types
@@ -675,6 +676,7 @@ class ProjectRuntime:
                     # omitted movement in the completed callback releases it.
                     if not completed or not movement.get("changed", False):
                         movement.update(x=0.0, y=0.0, rotation=0.0, forward=0.0)
+                        movement.pop("target", None)
                         self.send_rate(movement)
                 self.active_movements.remove(movement)
             LIFECYCLE_HANDLER.reset(lifecycle_token)
@@ -745,9 +747,11 @@ class ProjectRuntime:
             if movement["source"] == "update" and self.remote_exchange is None:
                 self.update_rates[movement["actor"].id] = movement.copy()
                 return
+            target_x, target_y, speed = movement.get("target", (0.0, 0.0, 0.0))
             movement["actor"].queue_physics(
                 "rate", movement["x"], movement["y"], rotation=movement["rotation"],
                 forward=movement["forward"],
+                targetX=target_x, targetY=target_y, targetSpeed=speed,
                 source=movement["source"], generation=movement["generation"],
                 revision=movement["revision"],
             )
@@ -763,19 +767,57 @@ class ProjectRuntime:
         movement["changed"] = True
         self.send_rate(movement)
 
+    @staticmethod
+    def target_step(actor, target, delta_time):
+        if target is None:
+            return 0.0, 0.0
+
+        x, y, speed = target
+        dx, dy = x - actor.position[0], y - actor.position[1]
+        distance = math.hypot(dx, dy)
+        if distance == 0:
+            return 0.0, 0.0
+
+        fraction = min(1.0, speed * delta_time / distance)
+        return dx * fraction, dy * fraction
+
+    def track_position(self, actor, position, speed, delta_time):
+        movement = MOVEMENT.get()
+        if not self.movement_active(movement):
+            return
+
+        target = (*position, min(speed, sys.float_info.max))
+        if movement is None or (self.remote_exchange is None and movement["source"] != "update"):
+            actor.apply_delta(*self.target_step(actor, target, delta_time))
+            return
+
+        movement["target"] = target
+        movement["changed"] = True
+        self.send_rate(movement)
+
+    def clear_target(self):
+        movement = MOVEMENT.get()
+        if movement is not None and ("target" in movement or movement["source"] == "update"):
+            movement.pop("target", None)
+            self.send_rate(movement)
+
     def reflect_motion(self, actor, axis):
         coordinate = "x" if axis == "가로" else "y"
         for motion in self.motions:
             if motion["actor"] is actor:
                 motion[coordinate] = -motion[coordinate]
                 motion["heading"] = -motion["heading"]
-        for movement in self.active_movements:
-            if movement["actor"] is actor:
-                movement[coordinate] = -movement[coordinate]
-                movement["rotation"] = -movement["rotation"]
-                movement["heading_fixed"] = True
-        if actor.id in self.update_rates:
-            movement = self.update_rates[actor.id]
+        for movement in (*self.active_movements, *self.update_rates.values()):
+            if movement["actor"] is not actor:
+                continue
+
+            if "target" in movement:
+                x, y, speed = movement["target"]
+                if axis == "가로":
+                    x = 2 * actor.position[0] - x
+                else:
+                    y = 2 * actor.position[1] - y
+                movement["target"] = (x, y, speed)
             movement[coordinate] = -movement[coordinate]
             movement["rotation"] = -movement["rotation"]
             movement["heading_fixed"] = True
@@ -795,36 +837,42 @@ class ProjectRuntime:
             self.error = error
             self.stopped = True
 
-    async def animate(self, actor, x, y, heading, duration):
+    async def animate(self, actor, x, y, heading, duration, *, wait=True):
         if not actor.available:
             return
         if not self.initialized:
             raise RuntimeError("이동과 회전은 시작 또는 이벤트 함수 안에서 사용해 주세요.")
+        if self.remote_exchange is None and duration == 0:
+            actor.apply_delta(x, y, heading)
+            return
+
+        future = asyncio.get_running_loop().create_future()
         if self.remote_exchange is not None:
             self.motion_sequence += 1
             token = str(self.motion_sequence)
-            future = asyncio.get_running_loop().create_future()
-            self.remote_motions[token] = future
             actor.queue_physics("motion", x, y, token=token, rotation=heading, duration=duration)
-            try:
-                await future
-            finally:
-                self.remote_motions.pop(token, None)
-            return
-        if duration == 0:
-            actor.apply_delta(x, y, heading)
-            return
-        future = asyncio.get_running_loop().create_future()
-        motion = {
-            "actor": actor, "x": x, "y": y, "heading": heading,
-            "duration": duration, "elapsed": 0.0, "future": future,
-        }
-        self.motions.append(motion)
-        try:
+            self.remote_motions[token] = future
+            future.add_done_callback(lambda _: self.remote_motions.pop(token, None))
+        else:
+            motion = {
+                "actor": actor, "x": x, "y": y, "heading": heading,
+                "duration": duration, "elapsed": 0.0, "future": future,
+            }
+            self.motions.append(motion)
+
+            def remove_motion(_):
+                if motion in self.motions:
+                    self.motions.remove(motion)
+
+            future.add_done_callback(remove_motion)
+
+        if wait:
             await future
-        finally:
-            if motion in self.motions:
-                self.motions.remove(motion)
+        else:
+            # Detached trips keep the stage alive and share their actor's cancellation.
+            self.tasks.add(future)
+            self.task_owners[future] = actor
+            future.add_done_callback(lambda done: self.finish(done, None))
 
     async def wait(self, seconds):
         if not self.initialized:
@@ -1209,9 +1257,10 @@ class ProjectRuntime:
             actor = movement["actor"]
             if actor.available:
                 angle = math.radians(actor.heading)
+                dx, dy = self.target_step(actor, movement.get("target"), delta_time)
                 actor.apply_delta(
-                    (movement["x"] + math.cos(angle) * movement["forward"]) * delta_time,
-                    (movement["y"] + math.sin(angle) * movement["forward"]) * delta_time,
+                    dx + (movement["x"] + math.cos(angle) * movement["forward"]) * delta_time,
+                    dy + (movement["y"] + math.sin(angle) * movement["forward"]) * delta_time,
                     movement["rotation"] * delta_time,
                 )
 

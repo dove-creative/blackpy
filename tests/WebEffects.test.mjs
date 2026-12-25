@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import vm from "node:vm";
+import { rendererSource } from "./SceneSandbox.mjs";
 
 const sandbox = vm.createContext({ window: {} });
-vm.runInContext(await readFile(new URL("../src/BlackThunder.BlackPy/wwwroot/scene.js", import.meta.url), "utf8"), sandbox);
+vm.runInContext(rendererSource, sandbox);
 const transform = (...args) => Array.from(sandbox.window.BlackPySceneRenderer.transformColor(...args));
 
 test("picture tint multiplies RGB before cyclic HSV hue rotation", () => {

@@ -116,6 +116,74 @@ def 시작했을_때():
     } finally { await host.close(); }
 });
 
+test("updates retarget a moving actor without accumulating trips or overshooting", async () => {
+    const host = await new TestHost().open();
+    try {
+        const project = defaultProject();
+        Object.assign(project.actors[0], { physics: "없음", heading: 37, speed: 0.5 });
+        project.actors[1].physics = "없음";
+        await host.write(`차 = 객체_가져오기("자동차")
+
+
+def 업데이트될_때():
+    위치로_가기(차.위치_가져오기())
+`, `def 키_누름(키):
+    위치_정하기(-100, 40)
+`, "", project);
+        await host.run();
+        await host.wait(() => host.sprite()?.x > -80, "initial approach");
+        await host.input("keydown", { key: "a" });
+        await host.input("keyup", { key: "a" });
+        await host.wait(() => host.sprite()?.y > 5, "new target");
+        assert.ok(host.sprite().x < 0, "The previous leg must not run to completion");
+        await host.wait(() => host.sprite()?.y >= 39.999, "target reached");
+        await pause(150);
+        assertPosition([host.sprite().x, host.sprite().y], -100, 40);
+        assert.equal(host.sprite().heading, 37);
+    } finally { await host.close(); }
+});
+
+test("explicit wait in an update completes consecutive trips in order", async () => {
+    const host = await new TestHost().open();
+    try {
+        const project = defaultProject();
+        project.actors[0].physics = "없음";
+        await host.write(`import json
+
+
+def 업데이트될_때():
+    위치로_가기(-100, 40, 기다리기=True)
+    print("TOP", json.dumps(위치_가져오기()))
+    위치로_가기((-100, -40), 기다리기=True)
+    print("BOTTOM", json.dumps(위치_가져오기()))
+    멈추기()
+`, "", "", project);
+        await host.run();
+        assert.equal((await host.done()).status, "completed", host.text());
+        assertPosition(readMarker(host, "TOP"), -100, 40);
+        assertPosition(readMarker(host, "BOTTOM"), -100, -40);
+    } finally { await host.close(); }
+});
+
+test("nonblocking start runs its next line and finishes only after movement", async () => {
+    const host = await new TestHost().open();
+    try {
+        const project = defaultProject();
+        project.actors[0].physics = "없음";
+        await host.write(`import json
+
+
+def 시작했을_때():
+    위치로_가기(-100, 70, 기다리기=False)
+    print("IMMEDIATE", json.dumps(위치_가져오기()))
+`, "", "", project);
+        await host.run();
+        assert.equal((await host.done()).status, "completed", host.text());
+        assertPosition(readMarker(host, "IMMEDIATE"), -100, 0);
+        assertPosition([host.sprite().x, host.sprite().y], -100, 70);
+    } finally { await host.close(); }
+});
+
 test("target motion cancels on deactivation while another actor finishes its blocked travel", async () => {
     const host = await new TestHost().open();
     try {

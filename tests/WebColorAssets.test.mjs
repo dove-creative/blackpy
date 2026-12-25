@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import vm from "node:vm";
+import { DOMMatrix, Path2D, rendererSource } from "./SceneSandbox.mjs";
 
 const require = createRequire(import.meta.url);
 const { prepare, digestRgba } = require("../src/BlackThunder.BlackPy/wwwroot/color-assets.js");
-const rendererSource = await readFile(new URL("../src/BlackThunder.BlackPy/wwwroot/scene.js", import.meta.url), "utf8");
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
 test("asset preparation reuses unchanged rasters and uploads raw RGBA for the rest", async () => {
@@ -121,7 +120,7 @@ function assetRenderer() {
         fillText: value => calls.push(["text", value]),
         getImageData: (x, y, width, height) => ({ data: new Uint8ClampedArray(width * height * 4) }),
     }, { get: (target, key) => key in target ? target[key] : () => {} });
-    const sandbox = vm.createContext({ window: {}, Path2D: class {}, document: {
+    const sandbox = vm.createContext({ window: {}, Path2D, DOMMatrix, document: {
         createElement: () => {
             const layer = { getContext: context };
             layers.push(layer);
