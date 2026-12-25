@@ -42,6 +42,7 @@ test("one common palette exposes all commands and marks actor-only cards", () =>
     assert.match(type.note, /py 파일 이름/);
     assert.ok(codes.includes("def 닿는_중_종료(상대):\n    pass"));
     assert.ok(["위치_가져오기()", "위치_정하기(0, 0)", "위치로_가기(100, 0)",
+        "위치로_가기(100, 0, 기다리기=True)",
         "방향_가져오기()", "속도_가져오기()", "크기_가져오기()", "가시성_가져오기()", "속도_변경(1)", "가시성_설정(True)",
         "크기_정하기(1)", "크기_키우기(0.1)",].every(code => codes.includes(code)),);
     assert.ok(codes.every(code => !/^(위치|방향|속도|크기|가시성|배경|물리|무게|중력)\s*=/.test(code)));

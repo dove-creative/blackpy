@@ -268,17 +268,71 @@
     }
 
     function drawCat(context, color) {
-        path(context, "M-28 12Q-48 14-44-16Q-40-26-34-19Q-39-1-27 0Z", color, outline);
-        ellipse(context, -9, 14, 27, 23, color, outline);
-        path(context, "M5-6L4-36L20-26L37-35L43-9Q52 15 29 19Q5 20 5-6Z", color, outline);
-        path(context, "M10-29L11-15L18-23Z M30-24L37-28L39-15Z", "#f3bbad");
-        ellipse(context, 30, -7, 3, 4, outline);
-        ellipse(context, 45, 3, 4, 3, "#b56c63");
-        line(context, [[34, 9], [47, 13]], outline, 2);
-        line(context, [[-23, 30], [-23, 41], [-12, 41]], outline, 5);
-        line(context, [[10, 29], [10, 41], [21, 41]], outline, 5);
-        line(context, [[-17, -2], [-12, 6]], "#ffffff70", 4);
-        line(context, [[-4, -7], [1, 3]], "#ffffff70", 4);
+        const ink = "#442f35";
+        const cream = "#fff7e5";
+        const stripe = "#e77b31";
+        const pink = "#ff9084";
+
+        // Clip the markings inside each silhouette before inking the edge.
+        function fur(contour, markings) {
+            const shape = new Path2D(contour);
+            context.save();
+            context.fillStyle = color;
+            context.fill(shape);
+            context.clip(shape);
+
+            for (const [fill, commands] of markings) {
+                path(context, commands, fill);
+            }
+
+            context.restore();
+            context.strokeStyle = ink;
+            context.lineWidth = 3;
+            context.stroke(shape);
+        }
+
+        // Curled tail and far paws.
+        fur("M-26 27C-46 25-53-2-44-18C-39-27-27-22-31-13Q-41 6-24 12Z", [
+            [cream, "M-48-11Q-39-17-29-11V-25H-48Z"],
+            [stripe, "M-49-5Q-42-10-33-6V-1Q-42-5-49 2Z M-48 7Q-41 2-33 3L-31 8Q-40 7-46 13Z"],
+        ]);
+        path(context, "M-17 26L-14 38Q-13 43-6 42Q1 41-4 34L-7 26Z", "#edc394", ink);
+        fur("M17 16Q24 26 29 22C40 11 48 27 36 33Q25 39 13 31Z", [
+            [cream, "M26 21Q34 22 35 35H45V15H26Z"],
+        ]);
+
+        // Rounded back, chest and white socks.
+        fur("M-10 5C-30 2-40 16-33 29L-37 37Q-41 46-28 46Q-22 46-20 38L-16 34"
+            + "Q-8 37 1 36L3 41Q4 47 14 46Q25 46 19 38L17 35Q27 30 24 12Z", [
+            [stripe, "M-35 13Q-28 13-24 19Q-22 23-27 21L-35 19Z M-29 5Q-27 11-20 15Q-17 15-22 5Z"],
+            [cream, "M-16 37Q-7 22 6 23L18 13H26V36H16L15 30Q8 32 0 28L1 38Z"
+                + "M-39 39Q-29 32-18 39V48H-39Z M1 39Q11 34 21 38V48H1Z"],
+        ]);
+        path(context, "M1 36L-1 29M17 35L16 28M-16 34Q-13 30-15 26", "transparent", ink, 2.6);
+        path(context, "M-10 8L-5 18Q6 22 14 27Q22 23 24 12Z", "#26b6a7", ink, 2.6);
+        path(context, "M0 16Q9 19 19 17Q11 22 0 16Z", "#85ebc9");
+
+        // Three-quarter view keeps both eyes visible when the kitten turns.
+        fur("M-19-19Q-22-34-18-43Q-16-48-10-45L3-36Q12-38 22-36"
+            + "L34-44Q39-47 40-40Q42-31 40-20C54 7 34 16 13 16C-14 16-31 5-19-19Z", [
+            [pink, "M-15-24Q-17-32-15-39Q-14-41-6-33Q-11-30-15-24Z M29-33Q35-40 36-38Q38-33 36-26Z"],
+            [stripe, "M0-39L6-39Q10-17 0-39Z M11-39H19Q16-10 11-39Z M21-39L30-40Q20-17 21-39Z"
+                + "M-23-15Q-3-11-23-8Z M-24-8Q-8-7-22-2Z"],
+            [cream, "M-19 6C-1 9 1-4 11-4Q16-4 18-7Q20-10 23-7Q25-4 31-4Q39-4 45 2V18H-19Z"],
+        ]);
+        ellipse(context, -5, -2, 5, 2.8, pink);
+        ellipse(context, 38, -3, 3.5, 2.5, pink);
+
+        for (const x of [5, 33]) {
+            ellipse(context, x, -11, 5, 6.2, ink);
+            ellipse(context, x + 1, -13, 1.8, 1.8, "white");
+            ellipse(context, x - 1, -8.5, 1, 1, "#ffdaac");
+        }
+
+        path(context, "M16-3Q20-5 24-3Q24-1 20 1Q16-1 16-3Z", ink);
+        path(context, "M15 4Q20 13 25 4L20 1Z", "#ff8180", ink, 1.8);
+        path(context, "M12 2Q15 6 20 1Q24 6 28 2", "transparent", ink, 2);
+        path(context, "M-11-1L-28-5M-10 2L-30 3.5M39 1L48-2M38 5L47 8", "transparent", ink, 2);
     }
 
     function drawRabbit(context, color) {
@@ -416,7 +470,7 @@
             ghost: drawGhost, star: drawStar, basket: drawBasket, paddle: drawPaddle,
             rocket: drawRocket, flag: drawFlag, planet: drawPlanet,
         };
-        const defaults = { car: "#dc806c", cat: "#f0bd63", rabbit: "#f7eadc", ball: "#e8a15e", bat: "#a89bc5" };
+        const defaults = { car: "#dc806c", cat: "#ffbb55", rabbit: "#f7eadc", ball: "#e8a15e", bat: "#a89bc5" };
         const painter = painters[sprite.kind] || drawCat;
         const x = width / 2 + sprite.x;
         const y = height / 2 - sprite.y;

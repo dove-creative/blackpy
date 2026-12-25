@@ -588,16 +588,31 @@ class ScriptObject:
 
         self.position = values[0] if len(values) == 1 else values
 
-    async def move_to(self, *values):
+    async def move_to(self, *values, 기다리기=UNSET):
         if self.is_background or self.stopped:
             return
 
+        continuous, delta_time = EXECUTION.get()
+        if 기다리기 is UNSET:
+            기다리기 = not continuous
+        elif not isinstance(기다리기, bool):
+            raise TypeError("위치로_가기의 기다리기에는 True 또는 False를 넣어 주세요.")
+
         target = position_pair(values[0] if len(values) == 1 else values)
+        speed = MOVE_SPEED * self._speed
+        if continuous:
+            if not 기다리기:
+                self.runtime.track_position(self, target, speed, delta_time)
+                return
+
+            # Stop any previous target before starting a blocking trip.
+            self.runtime.clear_target()
+
         x, y = target[0] - self._position[0], target[1] - self._position[1]
         if x == 0 and y == 0:
             return
-        duration = math.hypot(x, y) / (MOVE_SPEED * self._speed)
-        await self.runtime.animate(self, x, y, 0, duration)
+        duration = math.hypot(x, y) / speed
+        await self.runtime.animate(self, x, y, 0, duration, wait=기다리기)
 
     def look(self, *values):
         if self.is_background:

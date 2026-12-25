@@ -588,6 +588,50 @@ namespace BlackThunder.BlackPy.Tests
         }
 
         [Test]
+        public void UpdateTargetsReplaceEachOtherAndStopAtTheDestinationBetweenExchanges()
+        {
+            var request = Begin(Actor(1, mode: "없음"));
+            var target = Rate("update", 1, 1, 0, 0);
+            target.TargetX = 30;
+            target.TargetY = 40;
+            target.TargetSpeed = 100;
+            request.Commands = new[] { target };
+            Send(request);
+            _simulation.Tick(0.1);
+            var actor = _simulation.Snapshot().Actors[0];
+            Assert.That(actor.X, Is.EqualTo(6).Within(0.001));
+            Assert.That(actor.Y, Is.EqualTo(8).Within(0.001));
+
+            target.Generation++;
+            target.TargetX = 6;
+            target.TargetY = 7.5;
+            Send(request);
+            _simulation.Tick(0.1);
+            _simulation.Tick(0.1);
+            actor = _simulation.Snapshot().Actors[0];
+            Assert.That(actor.X, Is.EqualTo(6).Within(0.001));
+            Assert.That(actor.Y, Is.EqualTo(7.5).Within(0.001));
+            Assert.That(actor.Heading, Is.Zero);
+            Assert.That(_simulation.Snapshot().Completed, Is.Empty);
+        }
+
+        [Test]
+        public void ReleasingAKeyImmediatelyClearsItsTarget()
+        {
+            var request = Begin(Actor(1, mode: "없음"));
+            Accept("keydown", "위");
+            var target = Rate("keyboard", _simulation.Snapshot().KeyboardGeneration, 1, 0, 0);
+            target.TargetY = 100;
+            target.TargetSpeed = 50;
+            request.Commands = new[] { target };
+            Send(request);
+            _simulation.Tick(0.1);
+            Accept("keyup", "위");
+            _simulation.Tick(0.1);
+            Assert.That(_simulation.Snapshot().Actors[0].Y, Is.EqualTo(5).Within(0.001));
+        }
+
+        [Test]
         public void UpdateRatesSurviveTicksRejectOlderRevisionsAndKeepKeyboardIndependent()
         {
             var request = Begin(Actor(1, mode: "없음"));

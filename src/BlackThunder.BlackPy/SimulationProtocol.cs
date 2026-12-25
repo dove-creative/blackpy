@@ -34,6 +34,9 @@ namespace BlackThunder.BlackPy
     {
         public string Token { get; set; } = "";
         public double Duration { get; set; }
+        public double TargetX { get; set; }
+        public double TargetY { get; set; }
+        public double TargetSpeed { get; set; }
         public string Source { get; set; } = "";
         public long Generation { get; set; }
         public long Revision { get; set; }
