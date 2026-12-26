@@ -91,10 +91,17 @@
                     <div><span class="eyebrow">PYTHON TOOLBOX</span><h2 id="palette-title">블록 모음</h2></div>
                     <span class="copy-badge">클릭해서 복사</span>
                 </div>
+                <div class="palette-search">
+                    <svg viewBox="0 0 20 20" aria-hidden="true">
+                        <circle cx="8.5" cy="8.5" r="5.5"></circle><path d="m13 13 4.5 4.5"></path>
+                    </svg>
+                    <input id="palette-search" type="search" maxlength="40" placeholder="블록 검색 (예: 크기, 키 누름)"
+                           autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="블록 검색">
+                </div>
                 <div class="palette-workspace">
                     <nav id="categories" class="categories" aria-label="명령 종류"></nav>
                     <div class="card-area">
-                        <p id="category-description" class="category-description"></p>
+                        <p id="category-description" class="category-description" role="status" aria-live="polite"></p>
                         <div id="command-cards"></div>
                     </div>
                 </div>

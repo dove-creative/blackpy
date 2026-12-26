@@ -23,6 +23,8 @@
     const sceneMessage = document.getElementById("scene-message");
     const inputHint = document.getElementById("input-hint");
     const categories = document.getElementById("categories");
+    const paletteSearch = document.getElementById("palette-search");
+    const cardArea = document.querySelector(".card-area");
     const commandCards = document.getElementById("command-cards");
     const categoryDescription = document.getElementById("category-description");
     const copyStatus = document.getElementById("copy-status");
@@ -70,6 +72,7 @@
         { mask: 1, name: "왼쪽" },
         { mask: 2, name: "오른쪽" },
     ];
+    const stageChannel = new BroadcastChannel("blackpy-stage");
     const inputQueue = new window.BlackPyInput.InputQueue(sendInput, message => {
         heldKeys.clear();
         clearPointerCapture();
@@ -241,6 +244,8 @@
         const visibleCategories = window.BlackPyPalette.categories
             .filter(item => window.BlackPyPalette.availableCards(item.id).length > 0);
 
+        const query = paletteSearch.value.trim();
+
         if (!visibleCategories.some(item => item.id === selectedCategory)) {
             selectedCategory = "events";
         }
@@ -250,14 +255,18 @@
             button.type = "button";
             button.className = "category-button";
             button.style.setProperty("--category-color", category.color);
-            button.setAttribute("aria-pressed", String(category.id === selectedCategory));
+            button.setAttribute("aria-pressed", String(!query && category.id === selectedCategory));
             const dot = document.createElement("span");
             dot.className = "category-dot";
             dot.setAttribute("aria-hidden", "true");
             const label = document.createElement("span");
             label.textContent = category.label;
             button.append(dot, label);
-            button.addEventListener("click", () => { selectedCategory = category.id; renderPalette(); });
+            button.addEventListener("click", () => {
+                selectedCategory = category.id;
+                paletteSearch.value = "";
+                renderPalette();
+            });
             return button;
         },),);
 
@@ -269,10 +278,20 @@
             sensing: "이름과 캐릭터의 위치를 알아봐요. 조회할 캐릭터 이름을 괄호 안에 넣어요.",
             variables: "질문해서 입력받은 값에 변수 이름표를 붙여요. 콘솔에서 답을 입력해요.",
         };
-        categoryDescription.textContent = descriptions[selectedCategory] ?? "";
-        const category = visibleCategories.find(item => item.id === selectedCategory);
-        const cards = window.BlackPyPalette.availableCards(selectedCategory, lookupName);
+        const cards = query ? window.BlackPyPalette.searchCards(query, lookupName)
+            : window.BlackPyPalette.availableCards(selectedCategory, lookupName);
+
+        if (!query) {
+            categoryDescription.textContent = descriptions[selectedCategory] ?? "";
+        } else if (cards.length > 0) {
+            const count = cards.reduce((total, card) => total + card.rows.length, 0);
+            categoryDescription.textContent = `‘${query}’ 검색 결과 ${count}개`;
+        } else {
+            categoryDescription.textContent = `‘${query}’ 블록을 찾지 못했어요. 더 짧은 낱말로 찾아봐요.`;
+        }
+
         commandCards.replaceChildren(...cards.flatMap(card => {
+            const category = visibleCategories.find(item => item.id === card.category);
             const article = document.createElement("article");
             article.className = "command-card";
             article.style.setProperty("--category-color", category.color);
@@ -282,6 +301,12 @@
                 const badge = document.createElement("span");
                 badge.className = "actor-badge";
                 badge.textContent = "캐릭터 전용";
+                title.appendChild(badge);
+            }
+            if (query) {
+                const badge = document.createElement("span");
+                badge.className = "category-badge";
+                badge.textContent = category.label;
                 title.appendChild(badge);
             }
             article.appendChild(title);
@@ -309,7 +334,7 @@
                 article.appendChild(note);
             }
 
-            if (card.sectionStart) {
+            if (card.sectionStart && !query) {
                 const divider = document.createElement("hr");
                 divider.className = "command-divider";
                 return [divider, article];
@@ -705,6 +730,7 @@
             if (socket !== currentSocket) return;
             connected = true;
             updateControls();
+            stageChannel.postMessage("connected");
         },);
 
         currentSocket.addEventListener("message", event => {
@@ -736,7 +762,7 @@
                 connectionNotice = "연결이 끊어졌어요. 다시 연결하고 있어요.";
                 reconnectTimer = window.setTimeout(connect, 1000);
             } else {
-                connectionNotice = "실행 프로그램을 확인한 뒤 이 화면을 새로고침해 주세요.";
+                connectionNotice = "실행 프로그램이 꺼졌어요. Python 파일을 다시 실행해 주세요.";
             }
 
             updateControls();
@@ -747,6 +773,23 @@
             connected = false;
             updateControls();
         },);
+    }
+
+    // Another stage has connected. A disconnected tab whose token no longer works belongs to an earlier runtime.
+    async function closeReplacedTab() {
+        if (!token || connected || leavingPage) return;
+        const usable = await fetch("/api/state", { headers: { "X-Playground-Token": token } })
+            .then(response => response.ok, () => false);
+        if (usable || connected || leavingPage) return;
+
+        clearTimeout(reconnectTimer);
+        socket?.close();
+        socket = null;
+        reconnectAttempts = maximumReconnectAttempts;
+        connectionNotice = "새 창이 열렸어요. 이 창은 닫아도 돼요.";
+        updateControls();
+        // The notice stays when the browser refuses, such as after visiting other pages in this tab.
+        window.close();
     }
 
     function resizeCanvas() {
@@ -783,6 +826,10 @@
         canvas.focus({ preventScroll: true });
         void sendAction("restart");
     },);
+    paletteSearch.addEventListener("input", () => {
+        renderPalette();
+        cardArea.scrollTop = 0;
+    });
     canvas.addEventListener("pointerdown", pressPointer);
     document.getElementById("display-input-cancel").addEventListener("click", () => {
         if (requestPending) return;
@@ -819,6 +866,7 @@
         if (document.hidden) releaseInput();
     },);
     window.addEventListener("resize", resizeCanvas);
+    stageChannel.addEventListener("message", () => { void closeReplacedTab(); });
     window.addEventListener("pagehide", () => {
         releaseInput();
         textInput.update(null, null);

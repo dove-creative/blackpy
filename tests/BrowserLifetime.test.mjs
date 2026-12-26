@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import { TestHost, pause } from "./TestHost.mjs";
 
@@ -52,4 +57,35 @@ test("a browser refresh cancels pending host shutdown while retaining the stoppe
     assert.equal(host.state.status, "stopped");
     assert.equal(host.sprite().x, 70);
     assert.match(host.text(), /장면 준비/);
+},);
+
+test("a runtime opened after a killed one reuses the address but rejects the old token", { timeout: 30000 }, async t => {
+    // Other test files run at the same time and may take the preferred port, so this one uses its own.
+    const probe = createServer().listen(0, "127.0.0.1");
+    await once(probe, "listening");
+    const port = String(probe.address().port);
+    probe.close();
+    const workspace = await mkdtemp(path.join(tmpdir(), "BlackPy 다시 열기 "));
+    const args = ["--project", workspace, "--no-browser", "--port", port];
+
+    const first = await new TestHost().open({ workspace, args });
+    t.after(() => first.close());
+    const ended = once(first.child, "exit");
+    first.child.kill();
+    await ended;
+
+    const second = await new TestHost().open({ workspace, args });
+    t.after(() => second.close());
+    assert.equal(second.address, first.address);
+    assert.notEqual(second.token, first.token);
+    assert.equal((await second.request("/api/state", undefined, first.token)).status, 401);
+    assert.equal((await second.request("/api/state")).status, 200);
+},);
+
+test("stages opened together use separate addresses", { timeout: 30000 }, async t => {
+    const hosts = [new TestHost(), new TestHost()];
+    t.after(() => Promise.all(hosts.map(host => host.close())));
+    await Promise.all(hosts.map(host => host.open()));
+    assert.notEqual(hosts[0].address, hosts[1].address);
+    for (const host of hosts) assert.equal((await host.request("/api/state")).status, 200);
 },);

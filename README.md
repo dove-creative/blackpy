@@ -28,7 +28,7 @@ python -m blackpy run 내프로젝트
 
 `new`는 새 폴더 또는 빈 폴더에 프로젝트를 만든다. 기존 프로젝트는 `new`를 건너뛰고 `run`으로 연다. 설치와 실행에는 같은 Python 환경을 사용한다.
 
-첫 명령은 [PyPI](https://pypi.org/project/blackpy/)에 공개된 버전을 설치한다. 이 문서는 0.3.16을 기준으로 하며, `--version`에 더 낮은 번호가 나오면 같은 명령으로 갱신한다. 저장소의 아직 공개하지 않은 변경을 시험하려면 [개발 안내](docs/Development.md)에 따라 빌드한 wheel을 설치한다. 인터넷을 쓸 수 없는 컴퓨터에는 wheel 파일을 옮겨 `python -m pip install <wheel 파일>`로 설치한다.
+첫 명령은 [PyPI](https://pypi.org/project/blackpy/)에 공개된 버전을 설치한다. 이 문서는 0.3.17을 기준으로 하며, `--version`에 더 낮은 번호가 나오면 같은 명령으로 갱신한다. 저장소의 아직 공개하지 않은 변경을 시험하려면 [개발 안내](docs/Development.md)에 따라 빌드한 wheel을 설치한다. 인터넷을 쓸 수 없는 컴퓨터에는 wheel 파일을 옮겨 `python -m pip install <wheel 파일>`로 설치한다.
 
 학생이 작성한 Python 코드는 실행한 사용자의 권한으로 동작한다. 출처를 신뢰할 수 있는 프로젝트만 실행한다.
 

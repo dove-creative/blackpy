@@ -159,6 +159,31 @@ h2 { font-size: 20px; }
 .palette-heading { justify-content: space-between; gap: 8px; padding: 19px 20px 15px; }
 .eyebrow { display: block; font-size: 10px; font-weight: 700; letter-spacing: 1.6px; color: #809183; margin-bottom: 3px; }
 .copy-badge { background: #f0f5ed; border-radius: 16px; padding: 5px 10px; font-size: 12px; color: #617e63; }
+.palette-search { position: relative; margin: 0 20px 15px; }
+.palette-search svg {
+    position: absolute;
+    left: 13px;
+    top: 50%;
+    width: 17px;
+    height: 17px;
+    transform: translateY(-50%);
+    fill: none;
+    stroke: #809183;
+    stroke-width: 2;
+    stroke-linecap: round;
+    pointer-events: none;
+}
+#palette-search {
+    display: block;
+    width: 100%;
+    padding: 8px 12px 8px 39px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: #243f3b;
+    background: #fafbf7;
+    font-size: 15px;
+}
+#palette-search::placeholder { color: #718071; }
 .palette-workspace { display: grid; grid-template-columns: 75px minmax(0, 1fr); }
 .categories { background: #fafbf7; padding: 12px 5px; border-right: 1px solid #e8ece5; }
 .category-button {
@@ -192,6 +217,7 @@ h2 { font-size: 20px; }
 }
 .command-card h3 { font-size: 12px; font-weight: 700; background: #f9faf6; padding: 9px 11px; }
 .actor-badge { margin-left: 7px; color: #718071; font-size: 10px; font-weight: 400; white-space: nowrap; }
+.category-badge { float: right; color: var(--category-color); font-size: 11px; }
 .code-row {
     display: flex;
     align-items: flex-start;

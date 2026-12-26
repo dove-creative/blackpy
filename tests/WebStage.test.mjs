@@ -30,7 +30,8 @@ function eventTarget(extra = {}) {
     };
 }
 
-function browser({ clipboardError, definition = project, displayError = false, prepareAssets, actionResponse } = {}) {
+function browser({ clipboardError, definition = project, displayError = false, prepareAssets, actionResponse,
+    stateResponse = async () => ({ ok: true }) } = {}) {
     const elements = new Map();
     const requests = [];
     const copied = [];
@@ -67,7 +68,17 @@ function browser({ clipboardError, definition = project, displayError = false, p
     class WebSocket {
         constructor() { socket = eventTarget({ close() {} }); return socket; }
     }
+    const announcements = [];
+    let channel;
+    class BroadcastChannel {
+        constructor() {
+            channel = eventTarget({ postMessage(message) { announcements.push(message); } });
+            return channel;
+        }
+    }
+    let closeRequests = 0;
     const window = eventTarget({
+        close() { closeRequests += 1; },
         location: { hash: "#token=abc", protocol: "http:", host: "127.0.0.1:1234" },
         requestAnimationFrame() {}, devicePixelRatio: 2, setTimeout,
         BlackPyColorAssets: { prepare: prepareAssets || (async () => ({
@@ -75,7 +86,7 @@ function browser({ clipboardError, definition = project, displayError = false, p
         })) },
     },);
     const context = vm.createContext({
-        window, document, WebSocket, URLSearchParams, AbortController, AbortSignal, Error,
+        window, document, WebSocket, BroadcastChannel, URLSearchParams, AbortController, AbortSignal, Error,
         URL: { createObjectURL: blob => "blob:" + blob.name, revokeObjectURL() {} },
         Image: class { async decode() {} },
         setTimeout, clearTimeout,
@@ -90,6 +101,7 @@ function browser({ clipboardError, definition = project, displayError = false, p
             requests.push({ url, body: options.body ? JSON.parse(options.body) : null });
             if (actionResponse && ["/api/run", "/api/restart", "/api/stop"].includes(url))
                 return actionResponse(url);
+            if (url === "/api/state") return stateResponse();
             if (url.startsWith("/api/image?") || url.startsWith("/api/color-assets/image?"))
                 return { ok: true, status: 200, blob: async () => ({ name: url }) };
             if (url === "/api/display") {
@@ -109,7 +121,9 @@ function browser({ clipboardError, definition = project, displayError = false, p
     },);
     const inputs = () => requests.filter(request => request.url === "/api/input").map(request => request.body);
     return { document, window, element, requests, state, inputs, copied, captured,
-        disconnect: () => socket.emit("close"), };
+        disconnect: () => socket.emit("close"), connect: () => socket.emit("open"),
+        announcements, announce: () => channel.emit("message", { data: "connected" }),
+        closeRequests: () => closeRequests, };
 }
 
 test("project loading fetches every distinct costume image before switching or stamping", async () => {
@@ -458,3 +472,108 @@ test("console input hides the empty placeholder and scrolls only when a new prom
     app.state("two", "running", null, []);
     assert.equal(app.element("output-placeholder").hidden, false);
 },);
+
+test("a connected stage announces itself and ignores announcements from other stages", async () => {
+    const app = browser({ stateResponse: async () => ({ ok: false, status: 401 }) });
+    app.state(null, "ready");
+    assert.deepEqual(app.announcements, ["connected"]);
+    app.announce();
+    await setImmediate();
+    assert.equal(app.closeRequests(), 0);
+    assert.ok(!app.requests.some(request => request.url === "/api/state"));
+});
+
+for (const [reason, stateResponse] of [
+    ["rejects its token", async () => ({ ok: false, status: 401 })],
+    ["is already gone", async () => { throw new TypeError("Failed to fetch"); }],
+]) {
+    test(`a disconnected tab closes when another stage connects and the runtime ${reason}`, async () => {
+        const app = browser({ stateResponse });
+        app.state(null, "ready");
+        app.disconnect();
+        assert.equal(app.closeRequests(), 0);
+        app.announce();
+        await setImmediate();
+        assert.equal(app.closeRequests(), 1);
+        // A browser that keeps the tab open leaves this notice, and a late socket event must not replace it.
+        app.disconnect();
+        assert.match(app.element("notice-message").textContent, /이 창은 닫아도 돼요/);
+        assert.equal(app.element("connection-label").textContent, "연결 끊김");
+        assert.equal(app.element("start-button").disabled, true);
+        app.window.emit("pagehide");
+    });
+}
+
+test("a briefly disconnected tab of the running stage stays open", async () => {
+    const app = browser();
+    app.state(null, "ready");
+    app.disconnect();
+    app.announce();
+    await setImmediate();
+    assert.equal(app.closeRequests(), 0);
+    assert.match(app.element("notice-message").textContent, /다시 연결하고 있어요/);
+    app.window.emit("pagehide");
+});
+
+test("a tab that reconnects while its token is checked stays open", async () => {
+    let finishCheck;
+    const app = browser({ stateResponse: () => new Promise(resolve => { finishCheck = resolve; }) });
+    app.state(null, "ready");
+    app.disconnect();
+    app.announce();
+    app.connect();
+    finishCheck({ ok: false, status: 503 });
+    await setImmediate();
+    assert.equal(app.closeRequests(), 0);
+    app.window.emit("pagehide");
+});
+
+test("block search shows results from every category and clearing it restores the chosen one", async () => {
+    const app = browser();
+    await setImmediate();
+    const search = app.element("palette-search");
+    const cards = app.element("command-cards");
+    const pressed = () => app.element("categories").children.map(button => button["aria-pressed"]);
+    const type = value => { search.value = value; search.emit("input"); };
+    app.element("categories").children[1].emit("click");
+    const motion = cards.children.length;
+    app.element(".card-area").scrollTop = 200;
+
+    type(" 크기 ");
+    assert.equal(cards.children.length, 1);
+    assert.equal(cards.children[0].children[0].textContent, "크기");
+    assert.deepEqual(cards.children[0].children[0].children.map(badge => badge.textContent), ["캐릭터 전용", "형태"]);
+    assert.equal(app.element("category-description").textContent, "‘크기’ 검색 결과 3개");
+    assert.equal(app.element(".card-area").scrollTop, 0);
+    assert.ok(pressed().every(value => value === "false"));
+    cards.children[0].children[3].emit("click");
+    await setImmediate();
+    assert.deepEqual(app.copied, ["크기_정하기(1)"]);
+
+    type("없는말");
+    assert.equal(cards.children.length, 0);
+    assert.match(app.element("category-description").textContent, /찾지 못했어요/);
+    type("");
+    assert.equal(cards.children.length, motion);
+    assert.equal(pressed()[1], "true");
+    assert.equal(app.inputs().length, 0);
+});
+
+test("choosing a category leaves the search, while a live name change keeps it", async () => {
+    const app = browser();
+    await setImmediate();
+    const search = app.element("palette-search");
+    const cards = app.element("command-cards");
+    search.value = "다른 캐릭터의 방향";
+    search.emit("input");
+    app.state("one", "running", { active: true, sprites: [{ id: "actor-1", label: "상어", x: 0, y: 0, heading: 0 }] });
+    assert.equal(search.value, "다른 캐릭터의 방향");
+    cards.children[0].children[1].emit("click");
+    await setImmediate();
+    assert.deepEqual(app.copied, ['방향_가져오기("상어")']);
+
+    app.element("categories").children[4].emit("click");
+    assert.equal(search.value, "");
+    assert.equal(app.element("categories").children[4]["aria-pressed"], "true");
+    assert.match(app.element("category-description").textContent, /숫자를 계산/);
+});

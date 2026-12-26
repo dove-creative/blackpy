@@ -54,6 +54,7 @@ namespace BlackThunder.BlackPy
                 WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot"),
             });
             builder.Logging.ClearProviders();
+            builder.WebHost.UseSockets(sockets => sockets.CreateBoundListenSocket = StageListener.Bind);
             builder.WebHost.ConfigureKestrel(server =>
             {
                 server.Listen(IPAddress.Loopback, options.Port);

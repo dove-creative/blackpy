@@ -6,7 +6,7 @@ import vm from "node:vm";
 import { DOMMatrix, Path2D, rendererSource } from "./SceneSandbox.mjs";
 
 const require = createRequire(import.meta.url);
-const { categories, availableCards, copyCode, previewScene } =
+const { categories, availableCards, searchCards, copyCode, previewScene } =
     require("../src/BlackThunder.BlackPy/wwwroot/palette.js");
 
 function allCards() {
@@ -325,4 +325,43 @@ test("renderer wraps speech inside stage edges and omits hidden actor speech", a
     assert.ok(speech.every(call => call.x >= 0 && call.x + call.text.length * 10 <= 800 && call.y > 0));
     assert.ok(textCalls.every(call => call.text !== "숨긴 말"));
     assert.ok(textCalls.every(call => !call.text.startsWith("비활성")));
+},);
+
+const found = (query, name) => searchCards(query, name).flatMap(card => card.rows.map(row => row.label));
+
+test("block search covers every category and keeps only the matching rows", () => {
+    assert.deepEqual(found("크기"), ["크기_가져오기()", "크기_키우기(0.1)", "크기_정하기(1)"]);
+    assert.deepEqual(found("불투명도"), ["불투명도_가져오기()", "불투명도_정하기(0.5)"]);
+    for (const query of ["크기_정하기", "크기 정하기", "크기정하기", "정하기 크기"])
+        assert.deepEqual(found(query), ["크기_정하기(1)"], query);
+    assert.deepEqual(found("DEF 방송"), ["def 방송_받았을_때(방송):"]);
+    assert.ok(found("활성화").includes("활성화_상태_가져오기()"));
+    assert.deepEqual(searchCards("활성화됐을_때").map(card => card.category), ["events", "objects"]);
+    const events = searchCards("이벤트").filter(card => card.category === "events");
+    assert.deepEqual(events.map(card => card.title), availableCards("events").map(card => card.title));
+},);
+
+test("block search puts names before explanations", () => {
+    const mouse = searchCards("마우스");
+    assert.deepEqual(mouse.map(card => card.category), ["sensing", "events"]);
+    assert.deepEqual(mouse[0].rows.map(row => row.label), ['위치_가져오기("마우스")']);
+    assert.equal(mouse[1].rows.length, 4);
+    assert.equal(searchCards("중력")[0].title, "중력");
+},);
+
+test("block search follows Korean syllables while they are being typed", () => {
+    const size = found("크기");
+    for (const typing of ["큭", "크기"]) assert.deepEqual(found(typing), size, typing);
+    for (const typing of ["ㅋ", "크"]) assert.ok(size.every(label => found(typing).includes(label)), typing);
+    for (const typing of ["방", "방ㅅ", "방소", "방송"])
+        assert.ok(found(typing).includes('방송하기("성공")'), typing);
+    assert.deepEqual(found("크기".normalize("NFD")), size);
+    // Complete syllables win, so '공' does not list every '고양이'.
+    assert.deepEqual(found("공"), ['방송하기("성공")']);
+},);
+
+test("block search uses the live character name and returns nothing for blank or unknown words", () => {
+    assert.deepEqual(found("상어 방향", "상어"), ['방향_가져오기("상어")']);
+    for (const query of ["", "  ", "_", "없는말", "크기 없는말"]) assert.deepEqual(searchCards(query), [], query);
+    assert.deepEqual(availableCards("looks").find(card => card.title === "크기").rows.length, 3);
 },);

@@ -11,6 +11,11 @@
         { id: "variables", label: "변수", color: "#d957d4" },
         { id: "objects", label: "객체", color: "#e76900" },
     ];
+    const initials = [..."ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"];
+    const vowels = ["ㅏ", "ㅐ", "ㅑ", "ㅒ", "ㅓ", "ㅔ", "ㅕ", "ㅖ", "ㅗ", "ㅗㅏ", "ㅗㅐ", "ㅗㅣ", "ㅛ", "ㅜ", "ㅜㅓ", "ㅜㅔ",
+        "ㅜㅣ", "ㅠ", "ㅡ", "ㅡㅣ", "ㅣ"];
+    const finals = ["", "ㄱ", "ㄲ", "ㄱㅅ", "ㄴ", "ㄴㅈ", "ㄴㅎ", "ㄷ", "ㄹ", "ㄹㄱ", "ㄹㅁ", "ㄹㅂ", "ㄹㅅ", "ㄹㅌ", "ㄹㅍ", "ㄹㅎ",
+        "ㅁ", "ㅂ", "ㅂㅅ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ"];
     const event = (name, argumentsText = "") => `def ${name}(${argumentsText}):\n    pass`;
     const value = code => ({ code, kind: "value" });
     const rows = (...codes) => codes.map(item => {
@@ -127,6 +132,47 @@
             }),);
     }
 
+    // Students type '크기 정하기' for 크기_정하기, so spaces and underscores do not matter.
+    function searchText(value) {
+        return value.normalize("NFC").toLowerCase().replace(/[\s_]+/g, "");
+    }
+
+    function typedLetters(value) {
+        return searchText(value).replace(/[가-힣]/g, syllable => {
+            const index = syllable.charCodeAt(0) - 0xAC00;
+            return initials[Math.floor(index / 588)] + vowels[Math.floor(index % 588 / 28)] + finals[index % 28];
+        });
+    }
+
+    function searchCards(query, targetName = "고양이") {
+        const find = normalize => {
+            const words = query.split(/[\s_]+/).map(normalize).filter(Boolean);
+            if (words.length === 0) return [];
+            const matches = (...texts) => {
+                const target = texts.map(normalize).join("\n");
+                return words.every(word => target.includes(word));
+            };
+            const named = [];
+            const explained = [];
+
+            for (const { id, label } of categories) {
+                for (const card of availableCards(id, targetName)) {
+                    const found = matches(label, card.title) ? card.rows
+                        : card.rows.filter(row => matches(label, card.title, row.label));
+                    if (found.length > 0) named.push({ ...card, rows: found });
+                    else if (matches(label, card.title, ...card.rows.map(row => row.label), card.note ?? ""))
+                        explained.push(card);
+                }
+            }
+
+            return [...named, ...explained];
+        };
+
+        // Typing '크기' passes through '큭', which only matches letter by letter.
+        const exact = find(searchText);
+        return exact.length > 0 ? exact : find(typedLetters);
+    }
+
     async function copyCode(code, clipboard) {
         if (!clipboard?.writeText) throw new Error("복사 기능을 사용할 수 없어요. 코드를 선택해 복사해 주세요.");
         await clipboard.writeText(code);
@@ -167,7 +213,7 @@
         };
     }
 
-    const api = Object.freeze({ categories, availableCards, copyCode, previewScene });
+    const api = Object.freeze({ categories, availableCards, searchCards, copyCode, previewScene });
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     else window.BlackPyPalette = api;
 })();
