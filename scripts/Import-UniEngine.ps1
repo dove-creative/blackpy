@@ -3,8 +3,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$commit = '113294636f057fba762d19196f2d1957e21965f9'
-$version = '0.1.4'
+$commit = '54c0a557b1f30c64e0596f17d9babfc7c86c7f8d'
+$version = '0.1.13'
 $toolRoot = Split-Path -Parent $PSScriptRoot
 $feed = Join-Path $toolRoot 'packages'
 $package = Join-Path $feed "BlackThunder.UniEngine.$version.nupkg"

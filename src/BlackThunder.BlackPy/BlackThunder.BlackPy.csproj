@@ -8,7 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Box2D.NET" Version="3.1.654" />
-    <PackageReference Include="BlackThunder.UniEngine" Version="0.1.4" />
+    <PackageReference Include="BlackThunder.UniEngine" Version="0.1.13" />
     <!-- UniEngine depends on the Rapier native libraries for its Spatial System adapter. BlackPy uses Box2D.NET,
          so keep them out of the runtime and the wheel. -->
     <PackageReference Include="BlackThunder.Rapier.Native" Version="0.36.1" ExcludeAssets="native" />
