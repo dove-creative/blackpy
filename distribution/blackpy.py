@@ -86,6 +86,10 @@ class ScriptObject:
         self.costumes = [{"kind": costume.get("kind") or self.kind,
                           "image": costume.get("image")} for costume in self.costumes]
         self.costume_index = 0
+        # A picture from the picture folder brings its own box instead of the box of its kind.
+        self.base_size = None
+        if specification.get("width") is not None and specification.get("height") is not None:
+            self.base_size = (float(specification["width"]), float(specification["height"]))
         self.kind = self.costumes[0]["kind"]
         self.image = self.costumes[0]["image"]
         self.stopped = False
@@ -389,8 +393,8 @@ class ScriptObject:
         return await self.runtime.query_contacts(self, "colors")
 
     def validate_physics_size(self, mode, scale):
-        width, height, _ = STYLES[self.kind]
-        if mode == "물리" and (width * scale > 800 or height * scale > 600):
+        width, height = self.scaled_size(self.kind, scale)
+        if mode == "물리" and (width > 800 or height > 600):
             raise ValueError("물리 객체의 크기는 무대의 가로 800, 세로 600 안에 들어가야 해요.")
 
     def queue_physics(self, kind, x=0.0, y=0.0, mode="", **fields):
@@ -468,8 +472,12 @@ class ScriptObject:
 
     @property
     def dimensions(self):
-        width, height, _ = STYLES[self.kind]
-        return width * self._scale, height * self._scale
+        return self.scaled_size(self.kind, self._scale)
+
+    def scaled_size(self, kind, scale):
+        width, height = self.base_size or STYLES[kind][:2]
+        # The stage accepts boxes of at least 1, which a thin picture could fall below.
+        return max(1.0, width * scale), max(1.0, height * scale)
 
     def collision_extents(self, heading=None):
         width, height = self.dimensions
@@ -671,10 +679,10 @@ class ScriptObject:
         if self.is_background:
             self.background = kind
         else:
-            width, height, _ = STYLES[kind]
-            if self._physics == "물리" and (width * self._scale > 800 or height * self._scale > 600):
+            width, height = self.scaled_size(kind, self._scale)
+            if self._physics == "물리" and (width > 800 or height > 600):
                 raise ValueError("물리 객체의 크기는 무대 안에 들어가야 해요.")
-            self.queue_physics("resize", width * self._scale, height * self._scale)
+            self.queue_physics("resize", width, height)
         self.costume_index = index
         self.kind = kind
         self.image = costume["image"]

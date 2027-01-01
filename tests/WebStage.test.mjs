@@ -5,7 +5,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 
 const root = new URL("../src/BlackThunder.BlackPy/wwwroot/", import.meta.url);
-const scripts = await Promise.all(["input.js", "text-input.js", "display.js", "palette.js", "app.js"]
+const scripts = await Promise.all(["input.js", "text-input.js", "display.js", "layout.js", "palette.js", "app.js"]
     .map(name => readFile(new URL(name, root), "utf8")),);
 const project = {
     background: { file: "배경.py", kind: "plain" },
@@ -81,6 +81,7 @@ function browser({ clipboardError, definition = project, displayError = false, p
         close() { closeRequests += 1; },
         location: { hash: "#token=abc", protocol: "http:", host: "127.0.0.1:1234" },
         requestAnimationFrame() {}, devicePixelRatio: 2, setTimeout,
+        BlackPySceneRenderer: { drawThumbnail() {} },
         BlackPyColorAssets: { prepare: prepareAssets || (async () => ({
             preparationId: "prepared", project: definition, images: new Map(), dispose() {},
         })) },
@@ -98,7 +99,7 @@ function browser({ clipboardError, definition = project, displayError = false, p
             borderLeftWidth: "1px", borderTopWidth: "1px", borderRightWidth: "1px", borderBottomWidth: "1px",
         }),
         async fetch(url, options) {
-            requests.push({ url, body: options.body ? JSON.parse(options.body) : null });
+            requests.push({ url, body: typeof options.body === "string" ? JSON.parse(options.body) : null });
             if (actionResponse && ["/api/run", "/api/restart", "/api/stop"].includes(url))
                 return actionResponse(url);
             if (url === "/api/state") return stateResponse();
@@ -111,7 +112,8 @@ function browser({ clipboardError, definition = project, displayError = false, p
                     displays: definition.displays.map(display => ({ ...display, variable: packet.variable.trim() })),
                 }) };
             }
-            return { ok: true, status: 200, json: async () => url === "/api/project" ? definition : ({}) };
+            return { ok: true, status: 200, json: async () =>
+                url === "/api/project" || url === "/api/layout" || url.startsWith("/api/pictures?") ? definition : ({}) };
         },
     },);
     for (const source of scripts) vm.runInContext(source, context);
@@ -337,7 +339,7 @@ test("focus loss resets held input and completed runs accept neither keys nor pr
     app.state("one", "completed");
     canvas.focus();
     assert.equal(canvas.emit("keydown", { key: "a", code: "KeyA" }), false);
-    assert.equal(canvas.emit("pointerdown", { button: 0, pointerId: 1, clientX: 211, clientY: 171 }), false);
+    assert.equal(canvas.emit("pointerdown", { button: 0, pointerId: 1, clientX: 20, clientY: 30 }), false);
     assert.equal(canvas.emit("contextmenu"), true);
     await setImmediate();
     assert.equal(app.inputs().length, 2);
@@ -576,4 +578,91 @@ test("choosing a category leaves the search, while a live name change keeps it",
     assert.equal(search.value, "");
     assert.equal(app.element("categories").children[4]["aria-pressed"], "true");
     assert.match(app.element("category-description").textContent, /숫자를 계산/);
+});
+
+const pictures = { background: { file: "배경.py" }, actors: [
+    { name: "비행기", file: "비행기.py", kind: "ball", image: "그림/비행기.png", width: 64, height: 32 },
+    { name: "벌", file: "벌.py", kind: "ball", image: "그림/벌.png", width: 64, height: 64, active: false },
+] };
+const pointer = (x, y) => ({ button: 0, pointerId: 1, clientX: 211 + x / 2, clientY: 171 - y / 2, detail: 1 });
+
+function arranging(options) {
+    const app = browser({ definition: structuredClone(pictures), ...options });
+    app.element("picture-tray").getBoundingClientRect = () => ({ left: 10, top: 330, width: 402, height: 80 });
+    return app;
+}
+
+test("dragging moves a character, sends it to the tray, and takes one out", async () => {
+    const app = arranging();
+    app.state(null, "ready");
+    await setImmediate();
+    const canvas = app.element("stage");
+    const layouts = () => app.requests.filter(request => request.url === "/api/layout").map(request => request.body);
+
+    canvas.emit("pointerdown", pointer(0, 0));
+    app.window.emit("pointerup", pointer(0, 0));
+    assert.equal(layouts().length, 0);
+
+    canvas.emit("pointerdown", pointer(10, 0));
+    app.window.emit("pointermove", pointer(60, 40));
+    app.window.emit("pointerup", pointer(110, 80));
+    await setImmediate();
+    assert.deepEqual(layouts()[0], { index: 0, name: "비행기", x: 100, y: 80, active: true });
+
+    canvas.emit("pointerdown", pointer(0, 0));
+    app.window.emit("pointerup", { ...pointer(0, 0), clientY: 350 });
+    await setImmediate();
+    assert.deepEqual(layouts()[1], { index: 0, name: "비행기", x: 0, y: 0, active: false });
+
+    const [item] = app.element("tray-items").children;
+    item.emit("pointerdown", { ...pointer(0, 0), clientY: 350 });
+    app.window.emit("pointerup", pointer(-120, 60));
+    await setImmediate();
+    assert.deepEqual(layouts()[2], { index: 1, name: "벌", x: -120, y: 60, active: true });
+});
+
+test("a finished scene stays until the layout button, and a running stage cannot be arranged", async () => {
+    const app = arranging();
+    const scene = { active: true, sprites: [] };
+    app.state("one", "running", scene);
+    await setImmediate();
+    const button = app.element("layout-button");
+    app.element("stage").emit("pointerdown", pointer(0, 0));
+    app.window.emit("pointerup", pointer(100, 0));
+    assert.equal(button.hidden, true);
+    app.state("one", "completed", scene);
+    assert.equal(button.hidden, false);
+    app.element("stage").emit("pointerdown", pointer(0, 0));
+    app.window.emit("pointerup", pointer(100, 0));
+    button.emit("click");
+    assert.equal(button.hidden, true);
+    assert.ok(!app.requests.some(request => request.url === "/api/layout"));
+    app.element("stage").emit("pointerdown", pointer(0, 0));
+    app.window.emit("pointerup", pointer(100, 0));
+    await setImmediate();
+    assert.equal(app.requests.filter(request => request.url === "/api/layout").length, 1);
+});
+
+test("dropped pictures go where they land and large files are explained", async () => {
+    const app = arranging();
+    app.state(null, "ready");
+    await setImmediate();
+    const drop = (position, files) => app.window.emit("drop", {
+        ...position, dataTransfer: { types: ["Files"], files },
+    });
+    const uploads = () => app.requests.filter(request => request.url.startsWith("/api/pictures?"))
+        .map(request => Object.fromEntries(new URLSearchParams(request.url.split("?")[1])));
+    assert.equal(drop(pointer(100, -50), [{ name: "총알.png", size: 10 }, { name: "별.png", size: 10 }]), true);
+    for (let i = 0; i < 20; i++) await setImmediate();
+    drop({ clientX: 50, clientY: 350 }, [{ name: "대장.png", size: 10 }]);
+    for (let i = 0; i < 20; i++) await setImmediate();
+    assert.deepEqual(uploads(), [
+        { name: "총알.png", x: "100", y: "-50", active: "true" },
+        { name: "별.png", x: "140", y: "-50", active: "true" },
+        { name: "대장.png", x: "0", y: "0", active: "false" },
+    ]);
+    drop(pointer(0, 0), [{ name: "사진.png", size: 6 * 1024 * 1024 }]);
+    await setImmediate();
+    assert.equal(uploads().length, 3);
+    assert.match(app.element("notice-message").textContent, /5MB.*사진.png/);
 });

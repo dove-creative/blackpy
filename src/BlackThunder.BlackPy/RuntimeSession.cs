@@ -121,17 +121,46 @@ namespace BlackThunder.BlackPy
         }
         public Task<ProjectDefinition> BindDisplayAsync(DisplayBindingRequest request) => DispatchAsync(() =>
         {
-            if (_process != null || _stopping || _restartWaiter != null)
-                throw new BlackPyException(409, "중지한 뒤 디스플레이의 변수를 연결해 주세요.");
+            RequireIdle("중지한 뒤 디스플레이의 변수를 연결해 주세요.");
             var project = ProjectLoader.BindDisplay(_projectDirectory, request);
+            ForgetPreparedProject();
+            _scene.SetDisplays(project.Displays);
+            return project;
+        });
+
+        public Task<ProjectDefinition> PlaceActorAsync(ActorPlacementRequest request) => DispatchAsync(() =>
+        {
+            RequireIdle("중지한 뒤 캐릭터를 옮겨 주세요.");
+            var project = ProjectLoader.PlaceActor(_projectDirectory, request);
+            ForgetPreparedProject();
+            _scene.Clear();
+            return project;
+        });
+
+        public Task<ProjectDefinition> AddPictureAsync(string file, byte[] bytes, double x, double y, bool active) =>
+            DispatchAsync(() =>
+            {
+                RequireIdle("중지한 뒤 그림을 넣어 주세요.");
+                var project = ProjectLoader.AddPicture(_projectDirectory, file, bytes, x, y, active);
+                ForgetPreparedProject();
+                _scene.Clear();
+                return project;
+            });
+
+        private void RequireIdle(string message)
+        {
+            if (_process != null || _stopping || _restartWaiter != null) throw new BlackPyException(409, message);
+        }
+
+        private void ForgetPreparedProject()
+        {
             _source = null;
             _preparation = null;
             _runImages = null;
             _runPreparationId = null;
-            _scene.SetDisplays(project.Displays);
             _dirty = true;
-            return project;
-        });
+        }
+
         public Task<ProjectDefinition> GetProjectAsync() => DispatchAsync(() =>
             _source?.Project ?? ProjectLoader.ReadDefinition(_projectDirectory));
         public Task<ImageResource> GetImageAsync(string image) => DispatchAsync(() =>

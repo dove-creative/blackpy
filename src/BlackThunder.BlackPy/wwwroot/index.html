@@ -13,6 +13,7 @@
     <script src="color-assets.js" defer></script>
     <script src="input.js" defer></script>
     <script src="text-input.js" defer></script>
+    <script src="layout.js" defer></script>
     <script src="palette.js" defer></script>
     <script src="app.js" defer></script>
 </head>
@@ -50,6 +51,16 @@
                             Python 출력과 경고, 오류는 무대 아래 콘솔에서 확인해요.
                         </canvas>
                     </div>
+                    <section id="picture-tray" class="picture-tray" aria-labelledby="tray-title">
+                        <div class="tray-heading">
+                            <h3 id="tray-title">숨겨 둔 캐릭터</h3>
+                            <button id="layout-button" class="layout-button" type="button" hidden>처음 배치 보기</button>
+                        </div>
+                        <div id="tray-items" class="tray-items"></div>
+                        <p id="tray-empty" class="tray-empty">
+                            그림 파일을 무대나 여기에 끌어 놓아요. 여기에 두면 시작할 때 안 보여요.
+                        </p>
+                    </section>
                     <p id="input-hint" class="input-hint">시작하면 바로 키보드로 놀 수 있어요.</p>
                     <p id="scene-message" class="scene-message" role="status" aria-live="polite" hidden></p>
                     <div id="position-report" class="position-report" hidden></div>
@@ -111,6 +122,7 @@
             </aside>
         </div>
     </main>
+    <canvas id="drag-ghost" class="drag-ghost" width="96" height="96" aria-hidden="true" hidden></canvas>
     <div id="loading-overlay" class="loading-overlay" aria-hidden="true" hidden></div>
 </body>
 </html>
