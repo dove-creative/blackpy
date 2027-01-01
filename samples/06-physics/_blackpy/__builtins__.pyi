@@ -152,6 +152,9 @@ def 위치로_가기(가로: float, 세로: float, /, *, 기다리기: bool = ..
 def 바라보기(각도: float, /) -> None:
     """지정한 각도를 바라봐요. 배경에서는 무시해요."""
 @_overload
+def 바라보기(위치: tuple[float, float] | list[float], /) -> None:
+    """(가로, 세로) 위치를 바라봐요. 배경에서는 무시해요."""
+@_overload
 def 바라보기(가로: float, 세로: float, /) -> None:
     """지정한 위치를 바라봐요. 배경에서는 무시해요."""
 

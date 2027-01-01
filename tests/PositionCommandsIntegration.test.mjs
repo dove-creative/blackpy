@@ -143,6 +143,71 @@ def 업데이트될_때():
     } finally { await host.close(); }
 });
 
+test("an update can look at and approach the same position query at the actor speed", async () => {
+    const host = await new TestHost().open();
+    try {
+        const project = defaultProject();
+        Object.assign(project.actors[0], { physics: "없음", x: 200, y: 100, speed: 0.5 });
+        Object.assign(project.actors[1], { physics: "없음", x: -200, y: 100 });
+        await host.write(`import json
+import time
+
+전역.시작_시각 = None
+
+
+def 업데이트될_때():
+    차_위치 = 위치_가져오기("자동차")
+    바라보기(차_위치)
+    위치로_가기(차_위치)
+
+    if 전역.시작_시각 is None:
+        전역.시작_시각 = time.perf_counter()
+    elif 위치_가져오기()[0] < -50:
+        print("APPROACH", json.dumps([위치_가져오기(), 방향_가져오기(), time.perf_counter() - 전역.시작_시각]))
+        멈추기()
+`, "", "", project);
+        await host.run();
+        assert.equal((await host.done(6000)).status, "completed", host.text());
+        const [position, heading, seconds] = readMarker(host, "APPROACH");
+        assert.ok(Math.abs(position[1] - 100) < 0.001);
+        assert.equal(heading, 180);
+        const rate = (200 - position[0]) / seconds;
+        assert.ok(rate > 85 && rate < 115, `Expected about 100 units per second, got ${rate}`);
+    } finally { await host.close(); }
+});
+
+test("arriving at a watched position keeps the last heading despite rounding residue", async () => {
+    const host = await new TestHost().open();
+    try {
+        const project = defaultProject();
+        Object.assign(project.actors[0], { physics: "충돌만", x: 50.7, y: 33.1, speed: 1 });
+        project.actors[1].visible = false;
+        await host.write(`import json
+
+전역.도착_횟수 = 0
+
+
+def 업데이트될_때():
+    목표 = (-12.3, 7.7)
+    바라보기(목표)
+    위치로_가기(목표)
+    가로, 세로 = 위치_가져오기()
+
+    if abs(가로 + 12.3) < 0.001 and abs(세로 - 7.7) < 0.001:
+        전역.도착_횟수 += 1
+    if 전역.도착_횟수 == 20:
+        print("ARRIVED", json.dumps([위치_가져오기(), 방향_가져오기()]))
+        멈추기()
+`, "", "", project);
+        await host.run();
+        assert.equal((await host.done(6000)).status, "completed", host.text());
+        const [position, heading] = readMarker(host, "ARRIVED");
+        assertPosition(position, -12.3, 7.7);
+        assert.ok(Math.abs(heading - 201.96) < 0.1, `Expected the approach heading, got ${heading}`);
+        assert.equal(host.sprite().flipVertical, true);
+    } finally { await host.close(); }
+});
+
 test("explicit wait in an update completes consecutive trips in order", async () => {
     const host = await new TestHost().open();
     try {

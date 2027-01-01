@@ -88,7 +88,7 @@ test("implicit commands are recognized while misspellings and wrong argument typ
     const directory = await mkdtemp(path.join(tmpdir(), "BlackPy editor "));
     await copyProject(path.join(toolRoot, "distribution/project"), directory);
     await writeFile(path.join(directory, "test.py"),
-        'def 시작했을_때():\n    말하기("안녕")\n    앞으로(100)\n    바라보기(90)\n    바라보기(1, 2)\n'
+        'def 시작했을_때():\n    말하기("안녕")\n    앞으로(100)\n    바라보기(90)\n    바라보기(1, 2)\n    바라보기((1, 2))\n    바라보기([1, 2])\n    바라보기(위치_가져오기("마우스"))\n'
         + "    왼쪽_돌기(10)\n    오른쪽_돌기(10)\n    물리_설정(\"물리\")\n    무게_정하기(10)\n"
         + "    힘_작용하기(90, 10)\n    정지하기()\n    중력_설정하기(0.5)\n    이름_정하기(\"새 고양이\")\n"
         + "    print(len(이름_가져오기()), 타입_가져오기(), 타입_가져오기(\"고양이\").strip(), 위치_가져오기(\"고양이\"), 물리_설정_가져오기(), 무게_가져오기(), 중력_가져오기(), 닿은_객체들_가져오기())\n"
@@ -123,10 +123,11 @@ test("position command overloads reject malformed coordinates", async () => {
         + '    위치_정하기("가로", 2)\n    위치로_가기(1, "세로")\n'
         + '    객체_가져오기("공").위치_정하기(1)\n    객체_가져오기("공").위치_정하기(1, "세로")\n'
         + '    객체_가져오기("공").위치_가져오기("마우스")\n'
-        + '    위치로_가기((1, 2), 기다리기="True")\n    위치로_가기(1, 2, False)\n',);
+        + '    위치로_가기((1, 2), 기다리기="True")\n    위치로_가기(1, 2, False)\n'
+        + '    바라보기((1, 2, 3))\n    바라보기("위")\n',);
     const result = analyze(directory);
-    assert.ok(result.summary.errorCount >= 9, JSON.stringify(result.generalDiagnostics));
-    for (let line = 1; line <= 9; line++) {
+    assert.ok(result.summary.errorCount >= 11, JSON.stringify(result.generalDiagnostics));
+    for (let line = 1; line <= 11; line++) {
         assert.ok(result.generalDiagnostics.some(item => item.range.start.line === line));
     }
 },);
