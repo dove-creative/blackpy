@@ -115,6 +115,9 @@ namespace BlackThunder.BlackPy
             ClearTextInput();
         }
 
+        /// <summary>Drops the last frame so the stage shows where the characters start.</summary>
+        public void Clear() => State = new SceneState();
+
         public void SetDisplays(DisplayDefinition[] definitions)
         {
             var displays = new DisplayState[definitions.Length];

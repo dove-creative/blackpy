@@ -116,6 +116,54 @@ h2 { font-size: 20px; }
 .stage-size { font: 13px Consolas, monospace; color: #7a8c81; }
 .stage-surface { margin: 0 14px; background: #f8faf5; border-radius: 10px; overflow: hidden; }
 #stage { display: block; width: 100%; aspect-ratio: 4 / 3; height: auto; touch-action: none; border: 1px solid #e4eade; }
+#stage.is-target { outline: 3px dashed #28735f; outline-offset: -6px; }
+.picture-tray {
+    margin: 10px 14px 0;
+    padding: 9px 12px 11px;
+    border: 2px dashed #cfdccf;
+    border-radius: 10px;
+    background: #fafbf7;
+}
+.picture-tray.is-target { border-color: #28735f; background: #eaf3ec; }
+.picture-tray.is-disabled { opacity: 0.55; }
+.tray-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; }
+.tray-heading h3 { font-size: 14px; }
+.layout-button {
+    padding: 3px 11px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: #3c6155;
+    background: #fff;
+    font-size: 13px;
+    font-weight: 700;
+}
+.tray-items { display: flex; flex-wrap: wrap; gap: 8px; max-height: 190px; overflow-y: auto; }
+.tray-item {
+    display: grid;
+    justify-items: center;
+    width: 82px;
+    padding: 6px 4px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    color: #354d3d;
+    background: #fff;
+    font-size: 12px;
+    cursor: grab;
+    touch-action: none;
+}
+.tray-item canvas { width: 48px; height: 48px; pointer-events: none; }
+.tray-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is-disabled .tray-item { cursor: default; }
+.tray-empty { font-size: 13px; color: #718071; }
+.drag-ghost {
+    position: fixed;
+    z-index: 30;
+    width: 64px;
+    height: 64px;
+    transform: translate(-50%, -50%);
+    opacity: 0.8;
+    pointer-events: none;
+}
 .input-hint { margin: 11px 18px 14px; font-size: 14px; color: #5c7466; }
 .scene-message { margin: 0 18px 14px; padding: 10px 14px; border-radius: 10px; background: #fff6dc; }
 .text-input-form {

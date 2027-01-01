@@ -44,6 +44,7 @@ $env:NUGET_PACKAGES = Join-Path (Get-Location) '.cache/nuget'
 | 위치 명령 | 두 좌표 형식, 대기 인자 검사, 일반 이벤트의 대기 및 즉시 진행, 업데이트·유지 이벤트의 목표 교체와 해제, 속도·방향 유지, 목표를 지나치지 않는 이동, 명시적 대기의 순차 이동, 중지·비활성 취소, 원격 결과 반영과 물리 벽 차단이다. |
 | 현재 접촉 조회 | 앞선 이동·크기·모양·뒤집기 명령의 반영, 객체 이름·벽의 순서와 새 리스트, 기존 속성 미노출, 자기 그림의 투명 영역과 배경·도장·다른 객체의 합성, 가림·반투명·정확한 대문자 색 정렬, 창 표시와 무관한 호스트 판정이다. |
 | 색 자산 준비 | 고정 설정·소스·이미지와 본문 RGBA 업로드, 키·크기·길이·용량·실행 경계 검증, 준비 실패 시 웹 실행 차단, 준비 없는 기존 실행과 색 조회 오류, 여러 탭·재시작의 준비본 격리와 화면 자산 일치이다. 직전 실행의 같은 픽셀 재사용, 확인 값·크기·영역이 다른 그림과 첫 준비의 재업로드, 지난 준비본의 재사용 거절, 확인 값 계산이 없는 브라우저의 전체 업로드를 포함한다. |
+| 그림 폴더·배치 | `그림` 폴더만 읽기, 폴더가 없는 기존 프로젝트 유지, 비율에 맞춘 상자와 복제, 이름 충돌·예약 이름·크기·깨진 파일 안내, 기존 Python 파일과 그림의 보존, 빈 캐릭터 목록·배경 그림·디스플레이와 모르는 설정의 보존, 무대와 아래 칸 사이 이동, 실행 중 거절, 다시 열었을 때의 배치이다. |
 | 마우스 위치 | 클릭하지 않은 이동과 누름·해제의 좌표 갱신, 최신 서버 좌표의 Python 조회, 초점 해제 후 마지막 좌표 보존, 새 실행의 원점 초기화와 예약 이름 거절이다. |
 | 모양·도장 | 모양 목록의 기본값·경계·종류·이미지 검증, 0 기반 인덱스와 순환, 배경 모양과 캐릭터 크기 반영, 도장의 위치·회전·크기·이미지·뒤집힘 보존, 숨김·배경의 무시, 전체 지우기·수량 제한·재실행 초기화와 렌더링 순서이다. |
 | 실행 종료 | 한 객체 또는 객체 참조에서 호출한 멈추기의 전체 종료, UI 중지의 이동·물리 정지, 일반 함수 후속 줄 취소, 종료 이벤트의 정상 완료·한 번 실행·재진입 방지·시간 제한, 마지막 장면 보존, 재시작 초기화와 멈춘 객체 호출이다. |
@@ -107,7 +108,7 @@ $env:NUGET_PACKAGES = Join-Path (Get-Location) '.cache/nuget'
 dotnet test tests/BlackThunder.BlackPy.Tests.csproj -c Release
 python -m unittest discover -s tests -p 'test_*.py'
 ./scripts/Build-Runtime.ps1
-node --test tests/Integration.test.mjs tests/EventIntegration.test.mjs tests/PhysicsIntegration.test.mjs tests/SimulationIntegration.test.mjs tests/TextInputIntegration.test.mjs tests/BrowserLifetime.test.mjs tests/FeaturesIntegration.test.mjs tests/LifecycleIntegration.test.mjs tests/WallIntegration.test.mjs tests/ColorQueryIntegration.test.mjs tests/PositionCommandsIntegration.test.mjs tests/StateFunctionsIntegration.test.mjs
+node --test tests/Integration.test.mjs tests/EventIntegration.test.mjs tests/PhysicsIntegration.test.mjs tests/SimulationIntegration.test.mjs tests/TextInputIntegration.test.mjs tests/BrowserLifetime.test.mjs tests/FeaturesIntegration.test.mjs tests/LifecycleIntegration.test.mjs tests/WallIntegration.test.mjs tests/ColorQueryIntegration.test.mjs tests/PositionCommandsIntegration.test.mjs tests/StateFunctionsIntegration.test.mjs tests/PictureIntegration.test.mjs
 node --test tests/Samples.test.mjs
 node --test tests/Web*.test.mjs
 ./scripts/Build-Wheel.ps1
@@ -185,6 +186,7 @@ Pyright 검사 결과와 실제 VS Code·Pylance 화면 검증도 구분한다. 
 
 | 날짜 | 기록 | 확인한 내용 |
 | --- | --- | --- |
+| 2027-01-02 | [그림으로 캐릭터 만들기](검증%20기록/2027-01-02%20그림으로%20캐릭터%20만들기.md) | 그림 폴더·배치·아래 칸의 관련 검증과 화면 확인 |
 | 2027-01-01 | [UniEngine 물리 전환](검증%20기록/2027-01-01%20UniEngine%20물리%20전환.md) | UniEngine 0.1.14의 Rapier 물리, 캐릭터 256개와 타일 이음매 |
 | 2026-12-31 | [UniEngine 0.1.13 갱신](검증%20기록/2026-12-31%20UniEngine%200.1.13%20갱신.md) | UniEngine 0.1.13 의존성 갱신 |
 | 2026-12-26 | [블록 검색](검증%20기록/2026-12-26%20블록%20검색.md) | 0.3.17의 블록 검색, 전체 검증과 PyPI 공개 |

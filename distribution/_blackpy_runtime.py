@@ -363,6 +363,8 @@ class ProjectRuntime:
             "visible": source._visible, "active": True, "physics": source._physics,
             "mass": source._mass, "gravity": source._gravity, "trigger": source._trigger,
         }
+        if source.base_size is not None:
+            specification["width"], specification["height"] = source.base_size
         script_type = type(f"Script_clone_{self.clone_sequence}", (ScriptObject,), {})
         obj = script_type(self, specification, self.clone_sequence)
         obj.id = f"clone-{self.clone_sequence}"

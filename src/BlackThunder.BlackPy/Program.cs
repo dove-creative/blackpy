@@ -173,6 +173,20 @@ namespace BlackThunder.BlackPy
                 if (request == null) throw new BlackPyException(400, "디스플레이와 변수 이름이 필요합니다.");
                 await context.Response.WriteAsJsonAsync(await session!.BindDisplayAsync(request));
             });
+            app.MapPost("/api/layout", async context =>
+            {
+                var request = await context.Request.ReadFromJsonAsync<ActorPlacementRequest>(StateMessage.JsonOptions);
+                if (request == null) throw new BlackPyException(400, "옮길 캐릭터와 위치가 필요합니다.");
+                await context.Response.WriteAsJsonAsync(await session!.PlaceActorAsync(request));
+            });
+            app.MapPost("/api/pictures", async context =>
+            {
+                var query = context.Request.Query;
+                var bytes = await ReadPictureAsync(context);
+                await context.Response.WriteAsJsonAsync(await session!.AddPictureAsync(
+                    query["name"].ToString(), bytes, Coordinate(query["x"].ToString()),
+                    Coordinate(query["y"].ToString()), query["active"].ToString() != "false"));
+            });
             app.MapPost("/api/stop", async context =>
             {
                 await session!.StopAsync();
@@ -270,6 +284,23 @@ namespace BlackThunder.BlackPy
                 double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
                     ? value : throw new BlackPyException(400, "색 판정 그림의 영역이 올바르지 않습니다.");
         }
+
+        private static async Task<byte[]> ReadPictureAsync(HttpContext context)
+        {
+            var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (limit != null && !limit.IsReadOnly) limit.MaxRequestBodySize = ProjectLoader.MaxImageBytes;
+            if (context.Request.ContentLength is not (> 0 and <= ProjectLoader.MaxImageBytes))
+                throw new BlackPyException(400, "이미지는 5MB 이하의 파일을 사용해 주세요.");
+
+            var bytes = new byte[context.Request.ContentLength.Value];
+            await context.Request.Body.ReadExactlyAsync(bytes, context.RequestAborted);
+            return bytes;
+        }
+
+        private static double Coordinate(string text) =>
+            text.Length == 0 ? 0
+            : double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+                ? value : throw new BlackPyException(400, "그림을 놓을 위치를 확인해 주세요.");
 
         private static bool ValidToken(string supplied, string expected)
         {
