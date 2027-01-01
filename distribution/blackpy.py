@@ -33,6 +33,8 @@ DEFAULT_DISTANCE = 100
 DEFAULT_HELD_SPEED = 1
 DEFAULT_TURN = 90
 DEFAULT_SPEECH_SECONDS = 1
+# 이보다 가까운 위치는 같은 위치로 보고 바라보는 방향을 바꾸지 않는다.
+SAME_POSITION_DISTANCE = 0.001
 UNSET = object()
 
 
@@ -620,11 +622,14 @@ class ScriptObject:
         if self.is_background:
             return
 
-        if len(values) == 1:
+        if len(values) == 1 and not isinstance(values[0], (tuple, list)):
             self.heading = values[0]
-        elif len(values) == 2:
-            x = number(values[0], "가로 위치") - self._position[0]
-            y = number(values[1], "세로 위치") - self._position[1]
+        elif len(values) in (1, 2):
+            x, y = position_pair(values[0] if len(values) == 1 else values)
+            x, y = x - self._position[0], y - self._position[1]
+            # Arrival leaves rounding residue whose angle is meaningless.
+            if math.hypot(x, y) < SAME_POSITION_DISTANCE:
+                return
             self.heading = vector_angle(x, y)
         else:
             raise TypeError("바라보기에는 각도 하나 또는 가로·세로 위치를 넣어 주세요.")

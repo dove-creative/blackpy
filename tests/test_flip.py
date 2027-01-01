@@ -22,11 +22,49 @@ class FlipTests(unittest.IsolatedAsyncioTestCase):
             ((180,), 180, True), ((180,), 180, True), ((135,), 135, True),
             ((20, 60), 90, True), ((0,), 0, False), ((20, 0), 270, False),
             ((10, 20), 225, True), ((-45,), 315, False),
+            (((10, 40),), 135, True), (([20, 0],), 270, True), (((30, 40),), 45, False),
         ):
             with self.subTest(arguments=arguments):
                 actor.look(*arguments)
                 self.assertAlmostEqual(actor.heading, heading)
                 self.assertIs(actor.snapshot()["flipVertical"], mirrored)
+
+    async def test_look_reads_a_position_query_and_rejects_malformed_positions(self):
+        runtime = await self.prepare(
+            '차 = 객체_가져오기("자동차")\ndef 시작했을_때():\n    바라보기(차.위치_가져오기())\n',
+            other_source="",
+        )
+        actor, car = runtime.actors
+        car.set_position(-50, 0)
+        runtime.start()
+        await settle()
+        self.assertEqual(actor.heading, 180)
+        self.assertTrue(actor.snapshot()["flipVertical"])
+
+        for arguments in (
+            ((),), ((1,),), ((1, 2, 3),), ((True, 0),), ((0, "2"),), ((float("nan"), 0),),
+            ((100001, 0),), ("12",), ((1, 2), 3), (1, (2, 3)), (1, 2, 3), (),
+        ):
+            with self.subTest(arguments=arguments):
+                with self.assertRaises((TypeError, ValueError)):
+                    actor.look(*arguments)
+                self.assertEqual(actor.heading, 180)
+                self.assertTrue(actor.snapshot()["flipVertical"])
+
+    async def test_look_at_its_own_position_keeps_the_heading_and_pose(self):
+        runtime = await self.prepare()
+        actor = runtime.actors[0]
+        actor.goto(-12.3, 7.7)
+        actor.look(180)
+        actor.flip("가로", 옵션="모양만")
+        pose = actor.snapshot()
+        for arguments in ((-12.3, 7.7), ((-12.3, 7.7),), ((-12.3, 7.7 + 1e-15),), (-12.3005, 7.7)):
+            with self.subTest(arguments=arguments):
+                actor.look(*arguments)
+                self.assertEqual(actor.snapshot(), pose)
+
+        actor.look(-12.3, 7.71)
+        self.assertAlmostEqual(actor.heading, 90)
 
     async def test_configured_heading_starts_in_an_upright_pose(self):
         for heading, mirrored in (
