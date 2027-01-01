@@ -198,13 +198,13 @@
             sprites: (project?.actors || []).map((actor, index) => {
                 const costume = firstCostume(actor);
                 const kind = costume.kind ?? actor.kind ?? "cat";
-                const size = sizes[kind] || sizes.cat;
+                const size = actor.width && actor.height ? [actor.width, actor.height] : sizes[kind] || sizes.cat;
                 const direction = ((actor.heading ?? 0) % 360 + 360) % 360;
                 return {
                     id: `actor-${index + 1}`, label: actor.name, kind, image: costume.image ?? null,
                     x: actor.x ?? 0, y: actor.y ?? 0,
-                    heading: actor.heading ?? 0, drawingHeadingOffset: 0, width: size[0] * (actor.scale ?? 1),
-                    height: size[1] * (actor.scale ?? 1), active: actor.active !== false,
+                    heading: actor.heading ?? 0, drawingHeadingOffset: 0, width: Math.max(1, size[0] * (actor.scale ?? 1)),
+                    height: Math.max(1, size[1] * (actor.scale ?? 1)), active: actor.active !== false,
                     visible: actor.active !== false && actor.visible !== false, speech: "",
                     // Matches the upright pose the runtime gives an actor that starts facing left.
                     flipHorizontal: false, flipVertical: direction > 90 && direction < 270,

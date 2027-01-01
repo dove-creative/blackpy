@@ -644,8 +644,8 @@ namespace BlackThunder.BlackPy
 
         private PhysicsActorState[] CopyActors(PhysicsActorState[] states)
         {
-            if (states == null || states.Length > 64 || (!Initialized && states.Length != _actorCount))
-                throw Invalid("현재 캐릭터 전체의 상태가 필요하며 64개까지 사용할 수 있습니다.");
+            if (states == null || states.Length > StageLimits.MaximumActors || (!Initialized && states.Length != _actorCount))
+                throw Invalid($"현재 캐릭터 전체의 상태가 필요하며 {StageLimits.MaximumActors}개까지 사용할 수 있습니다.");
             var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var state in states)
                 if (state == null || state.Id == null || !ids.Add(state.Id)

@@ -431,5 +431,16 @@
         };
     }
 
-    window.BlackPySceneRenderer = Object.freeze({ draw, rasterizeAsset, transformColor });
+    // Draws one character alone in the middle of a small square canvas.
+    function drawThumbnail(canvas, sprite, image = null) {
+        const context = canvas.getContext("2d");
+        const scale = canvas.width / Math.max(sprite.width, sprite.height) * 0.9;
+        context.setTransform(1, 0, 0, 1, 0, 0);
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.setTransform(scale, 0, 0, scale,
+            canvas.width / 2 - width / 2 * scale, canvas.height / 2 - height / 2 * scale);
+        drawSprite(context, { ...sprite, x: 0, y: 0, active: true, visible: true }, image, false);
+    }
+
+    window.BlackPySceneRenderer = Object.freeze({ draw, drawThumbnail, rasterizeAsset, transformColor });
 })();

@@ -319,9 +319,9 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_actor_limit_and_background_noops(self):
         runtime = await self.prepare(active=False)
-        for _ in range(63):
+        for _ in range(255):
             runtime.actors[0].clone()
-        with self.assertRaisesRegex(RuntimeError, "64"):
+        with self.assertRaisesRegex(RuntimeError, "256"):
             runtime.actors[0].clone()
         background = runtime.object_of("배경")
         self.assertIsNone(background.복제하기())

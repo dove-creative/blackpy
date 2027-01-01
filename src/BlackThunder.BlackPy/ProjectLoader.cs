@@ -15,6 +15,16 @@ namespace BlackThunder.BlackPy
         public BackgroundDefinition Background { get; set; } = null!;
         public ActorDefinition[] Actors { get; set; } = Array.Empty<ActorDefinition>();
         public DisplayDefinition[] Displays { get; set; } = Array.Empty<DisplayDefinition>();
+        // Where the characters made from the picture folder start. Resolved into Actors when loaded.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, PicturePlacement>? Pictures { get; set; }
+    }
+
+    public class PicturePlacement
+    {
+        public double X { get; set; }
+        public double Y { get; set; }
+        public bool Active { get; set; } = true;
     }
 
     public class BackgroundDefinition
@@ -44,6 +54,11 @@ namespace BlackThunder.BlackPy
         public bool Trigger { get; set; }
         public double Mass { get; set; } = 1;
         public double Gravity { get; set; } = 1;
+        // The box at scale 1. The size of Kind applies when omitted.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? Width { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? Height { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Image { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -71,6 +86,16 @@ namespace BlackThunder.BlackPy
     {
         public string Name { get; set; } = "";
         public string Variable { get; set; } = "";
+    }
+
+    public class ActorPlacementRequest
+    {
+        // Names may repeat, so the position in the actor list identifies the character.
+        public int Index { get; set; }
+        public string Name { get; set; } = "";
+        public double X { get; set; }
+        public double Y { get; set; }
+        public bool Active { get; set; } = true;
     }
 
     public class ImageResource
@@ -140,8 +165,17 @@ namespace BlackThunder.BlackPy
                 throw Invalid("project.json을 읽을 권한이 없습니다.");
             }
 
+            return Complete(directory, project);
+        }
+
+        /// <summary>Validates a definition and adds the characters of the picture folder.</summary>
+        private static ProjectDefinition Complete(string directory, ProjectDefinition? project)
+        {
             Validate(project);
-            ValidateImages(project!, Path.GetDirectoryName(filename)!);
+            var added = PictureFolder.Apply(directory, project!);
+            Validate(project);
+            ValidateImages(directory, project!);
+            PictureFolder.CreateScripts(directory, added);
             return project!;
         }
 
@@ -149,6 +183,85 @@ namespace BlackThunder.BlackPy
         {
             var variable = request.Variable?.Trim();
             ValidateVariable(variable);
+
+            return SaveDefinition(directory, "디스플레이 설정", (root, project) =>
+            {
+                var index = Array.FindIndex(project.Displays, display => display.Name == request.Name);
+                if (index < 0) throw new BlackPyException(404, "디스플레이를 찾지 못했습니다.");
+                root["displays"]![index]!["variable"] = variable;
+            });
+        }
+
+        /// <summary>Saves where a character starts and whether it waits outside the stage.</summary>
+        public static ProjectDefinition PlaceActor(string directory, ActorPlacementRequest request) =>
+            SaveDefinition(directory, "캐릭터의 처음 위치 설정", (root, project) => Place(root, project, request));
+
+        /// <summary>Adds a picture to the folder and places the character it makes.</summary>
+        public static ProjectDefinition AddPicture(
+            string directory, string file, byte[] bytes, double x, double y, bool active)
+        {
+            var saved = PictureFolder.Save(directory, ReadConfigured(directory), file, bytes);
+
+            try
+            {
+                var project = ReadDefinition(directory);
+                var name = PictureFolder.ActorName(saved);
+                var index = Array.FindIndex(project.Actors, actor => actor.Name == name);
+                // The background picture fills the stage and has no position.
+                if (index < 0) return project;
+                return PlaceActor(directory, new ActorPlacementRequest
+                {
+                    Index = index, Name = name, X = x, Y = y, Active = active,
+                });
+            }
+            catch
+            {
+                // Only the file created above is withdrawn; a picture the project rejects must not block it.
+                File.Delete(saved);
+                throw;
+            }
+        }
+
+        private static void Place(JsonNode root, ProjectDefinition project, ActorPlacementRequest request)
+        {
+            if (request.Index < 0 || request.Index >= project.Actors.Length
+                || project.Actors[request.Index].Name != request.Name)
+                throw new BlackPyException(409, "캐릭터 목록이 바뀌었습니다. 새로고침한 뒤 다시 옮겨 주세요.");
+
+            var registered = root["actors"] as JsonArray;
+            JsonNode target;
+
+            if (request.Index < (registered?.Count ?? 0)) target = registered![request.Index]!;
+            else
+            {
+                if (root["pictures"] is not JsonObject pictures) root["pictures"] = pictures = new JsonObject();
+                if (pictures[request.Name] is not JsonObject placement) pictures[request.Name] = placement = new JsonObject();
+                target = placement;
+            }
+
+            target["x"] = request.X;
+            target["y"] = request.Y;
+            target["active"] = request.Active;
+        }
+
+        private static ProjectDefinition ReadConfigured(string directory)
+        {
+            try
+            {
+                var source = File.ReadAllText(DefinitionPath(directory));
+                var project = JsonSerializer.Deserialize<ProjectDefinition>(source, StateMessage.JsonOptions);
+                Validate(project);
+                return project!;
+            }
+            catch (JsonException) { throw Invalid("project.json의 형식을 확인해 주세요."); }
+            catch (IOException) { throw Invalid("project.json을 읽지 못했습니다. 파일을 확인해 주세요."); }
+            catch (UnauthorizedAccessException) { throw Invalid("project.json을 읽을 권한이 없습니다."); }
+        }
+
+        // Changes only the given values so settings this version does not know survive.
+        private static ProjectDefinition SaveDefinition(
+            string directory, string subject, Action<JsonNode, ProjectDefinition> change)
+        {
             var filename = DefinitionPath(directory);
             var temporary = filename + "." + Guid.NewGuid().ToString("N") + ".tmp";
 
@@ -156,26 +269,22 @@ namespace BlackThunder.BlackPy
             {
                 var source = File.ReadAllText(filename);
                 var root = JsonNode.Parse(source, new JsonNodeOptions { PropertyNameCaseInsensitive = true });
-                var project = root?.Deserialize<ProjectDefinition>(StateMessage.JsonOptions);
-                Validate(project);
-                ValidateImages(project!, Path.GetDirectoryName(filename)!);
-                var index = Array.FindIndex(project!.Displays, display => display.Name == request.Name);
-                if (index < 0) throw new BlackPyException(404, "디스플레이를 찾지 못했습니다.");
-                project.Displays[index].Variable = variable!;
-                root!["displays"]![index]!["variable"] = variable;
-                File.WriteAllText(temporary, root.ToJsonString(new JsonSerializerOptions
+                var current = Complete(directory, root?.Deserialize<ProjectDefinition>(StateMessage.JsonOptions));
+                change(root!, current);
+                var project = Complete(directory, root.Deserialize<ProjectDefinition>(StateMessage.JsonOptions));
+                File.WriteAllText(temporary, root!.ToJsonString(new JsonSerializerOptions
                 {
                     WriteIndented = true,
                     Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
                 }) + "\n", new UTF8Encoding(false));
                 if (File.ReadAllText(filename) != source)
-                    throw new BlackPyException(409, "프로젝트 설정이 바뀌었습니다. 디스플레이를 다시 눌러 주세요.");
+                    throw new BlackPyException(409, "프로젝트 설정이 바뀌었습니다. 다시 시도해 주세요.");
                 File.Move(temporary, filename, true);
                 return project;
             }
             catch (JsonException) { throw Invalid("project.json의 형식을 확인해 주세요."); }
-            catch (IOException) { throw Invalid("디스플레이 설정을 저장하지 못했습니다. 파일을 확인해 주세요."); }
-            catch (UnauthorizedAccessException) { throw Invalid("디스플레이 설정을 저장할 권한이 없습니다."); }
+            catch (IOException) { throw Invalid(subject + "을 저장하지 못했습니다. 파일을 확인해 주세요."); }
+            catch (UnauthorizedAccessException) { throw Invalid(subject + "을 저장할 권한이 없습니다."); }
             finally
             {
                 if (File.Exists(temporary)) File.Delete(temporary);
@@ -188,7 +297,7 @@ namespace BlackThunder.BlackPy
             if (string.IsNullOrEmpty(image) || !new HashSet<string>(ImageNames(project)).Contains(image))
                 throw new BlackPyException(404, "프로젝트 설정에 없는 이미지입니다.");
 
-            var filename = ImagePath(Path.GetDirectoryName(DefinitionPath(directory))!, image);
+            var filename = CheckedImagePath(directory, Path.GetDirectoryName(DefinitionPath(directory))!, image);
 
             try
             {
@@ -215,9 +324,10 @@ namespace BlackThunder.BlackPy
             return filename;
         }
 
-        private static void ValidateImages(ProjectDefinition project, string imageDirectory)
+        private static void ValidateImages(string directory, ProjectDefinition project)
         {
-            foreach (var image in ImageNames(project)) ImagePath(imageDirectory, image);
+            var imageDirectory = Path.GetDirectoryName(DefinitionPath(directory))!;
+            foreach (var image in ImageNames(project)) CheckedImagePath(directory, imageDirectory, image);
         }
 
         internal static IEnumerable<string> ImageNames(ProjectDefinition project)
@@ -234,22 +344,27 @@ namespace BlackThunder.BlackPy
             }
         }
 
-        // Images are plain file names beside project.json, never paths that leave that folder.
-        internal static bool IsImageName(string image) => !string.IsNullOrWhiteSpace(image) && image.Length <= 200
+        // Images are plain file names beside project.json or in the picture folder, never paths that leave them.
+        internal static bool IsImageName(string image) => image != null && IsPictureFile(
+            image.StartsWith(PictureFolder.Prefix, StringComparison.Ordinal) ? image[PictureFolder.Prefix.Length..] : image);
+
+        internal static bool IsPictureFile(string image) => !string.IsNullOrWhiteSpace(image) && image.Length <= 200
             && !image.StartsWith('.') && image.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
             && !image.Contains('/') && !image.Contains('\\') && !Path.IsPathRooted(image)
             && _imageTypes.ContainsKey(Path.GetExtension(image));
 
-        private static string ImagePath(string imageDirectory, string image)
+        internal static string CheckedImagePath(string directory, string imageDirectory, string image)
         {
             if (!IsImageName(image))
                 throw Invalid("이미지는 project.json과 같은 _blackpy 폴더에 둔 png·jpg·gif·webp·svg 파일 이름으로 지정해 주세요.");
 
-            var filename = Path.Combine(imageDirectory, image);
+            var inPictures = image.StartsWith(PictureFolder.Prefix, StringComparison.Ordinal);
+            var folder = inPictures ? PictureFolder.Name : "_blackpy";
+            var filename = inPictures ? PictureFolder.FilePath(directory, image) : Path.Combine(imageDirectory, image);
             var info = new FileInfo(filename);
-            if (!info.Exists) throw Invalid("이미지 파일을 찾지 못했습니다. _blackpy 폴더를 확인해 주세요: " + image);
+            if (!info.Exists) throw Invalid($"이미지 파일을 찾지 못했습니다. {folder} 폴더를 확인해 주세요: {image}");
             if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw Invalid("연결 파일 대신 _blackpy 폴더에 저장한 이미지를 사용해 주세요: " + image);
+                throw Invalid($"연결 파일 대신 {folder} 폴더에 저장한 이미지를 사용해 주세요: {image}");
             if (info.Length > MaxImageBytes) throw Invalid("이미지는 5MB 이하의 파일을 사용해 주세요: " + image);
             return filename;
         }
@@ -274,8 +389,8 @@ namespace BlackThunder.BlackPy
             if (!SceneController.IsBackgroundKind(project.Background.Kind))
                 throw Invalid("준비된 배경 모양을 사용해 주세요.");
             ValidateCostumes(project.Background.Costumes, project.Background.Kind, true);
-            if (project.Actors == null || project.Actors.Length > 64)
-                throw Invalid("캐릭터 목록에는 최대 64개까지 넣을 수 있습니다.");
+            if (project.Actors == null || project.Actors.Length > StageLimits.MaximumActors)
+                throw Invalid($"캐릭터 목록에는 최대 {StageLimits.MaximumActors}개까지 넣을 수 있습니다.");
 
             var names = new HashSet<string>(StringComparer.Ordinal) { "배경", "마우스" };
             ValidateFile(project.Background.File);
@@ -302,6 +417,10 @@ namespace BlackThunder.BlackPy
                 ValidateNumber(actor.Y, -100000, 100000, "세로 위치");
                 ValidateNumber(actor.Heading, -1000000, 1000000, "방향");
                 ValidateNumber(actor.Scale, 0.1, 5, "크기");
+                if (actor.Width.HasValue != actor.Height.HasValue)
+                    throw Invalid("캐릭터의 기본 가로와 세로는 함께 지정해 주세요.");
+                ValidateNumber(actor.Width ?? 1, 1, 400, "기본 가로");
+                ValidateNumber(actor.Height ?? 1, 1, 400, "기본 세로");
                 ValidateNumber(actor.Mass, 0.001, 100000, "무게");
                 ValidateNumber(actor.Gravity, 0, 100000, "중력");
                 if (actor.Physics != "없음" && actor.Physics != "충돌만" && actor.Physics != "물리")
@@ -402,6 +521,8 @@ namespace BlackThunder.BlackPy
 
         private static bool IsWallName(string name) => name == "왼쪽_벽" || name == "오른쪽_벽"
             || name == "위쪽_벽" || name == "아래쪽_벽";
+
+        internal static bool IsReservedName(string name) => name == "배경" || name == "마우스" || IsWallName(name);
 
         private static BlackPyException Invalid(string message) => new(400, message);
     }

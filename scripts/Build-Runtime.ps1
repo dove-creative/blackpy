@@ -13,7 +13,7 @@ $licenseSources = [ordered]@{
     'BlackPy.LICENSE.md' = Join-Path $toolRoot 'LICENSE.md'
     'UniEngine.LICENSE.md' = Join-Path $toolRoot 'packages/UniEngine.LICENSE.md'
     'BlackboxSystem.LICENSE.md' = Join-Path $toolRoot 'packages/BlackboxSystem.LICENSE.md'
-    'Box2D.NET.LICENSE.md' = Join-Path $toolRoot 'packages/Box2D.NET.LICENSE.md'
+    'Rapier.LICENSE.md' = Join-Path $toolRoot 'packages/Rapier.LICENSE.md'
 }
 foreach ($licenseSource in $licenseSources.Values) {
     if (-not (Test-Path -LiteralPath $licenseSource -PathType Leaf)) {

@@ -7,7 +7,7 @@ BlackPy는 배경과 캐릭터에 한글 명령으로 동작을 붙이고, 그 �
 ## 주요 기능
 
 - 키보드와 마우스 입력에 반응하고, 캐릭터가 벽이나 다른 캐릭터에 닿았을 때 실행할 동작을 정한다.
-- 고양이·자동차·토끼 등 내장 캐릭터 12종을 쓰거나 직접 준비한 그림을 연결하고, 모양과 색을 바꾸거나 도장을 남긴다. 중력과 충돌을 적용해 공을 튕길 수도 있다.
+- 고양이·자동차·토끼 등 내장 캐릭터 12종을 쓰거나 그림 파일을 무대에 끌어 놓아 캐릭터를 만들고, 모양과 색을 바꾸거나 도장을 남긴다. 중력과 충돌을 적용해 공을 튕길 수도 있다.
 - 점수를 캐릭터마다 따로 기록하거나 무대 전체에서 공유한다. 디스플레이를 전역변수에 연결하면 값이 바뀔 때마다 점수판에 표시된다.
 - 무대 아래 콘솔에서 `input()`으로 답을 받고 `print()`의 출력과 오류가 난 파일·줄 번호를 확인한다.
 
@@ -82,4 +82,4 @@ Python·Pylance 확장은 한글 명령의 이름과 인자를 안내한다. 이
 
 ## 라이선스
 
-[BlackPy](https://github.com/dove-creative/blackpy/blob/main/LICENSE.md)와 [Box2D.NET](https://github.com/dove-creative/blackpy/blob/main/packages/Box2D.NET.LICENSE.md)은 MIT 라이선스로 배포된다.
+[BlackPy](https://github.com/dove-creative/blackpy/blob/main/LICENSE.md)는 MIT 라이선스로 배포되며, 함께 들어 있는 물리 엔진 [Rapier](https://github.com/dove-creative/blackpy/blob/main/packages/Rapier.LICENSE.md)는 Apache License 2.0을 따른다.
