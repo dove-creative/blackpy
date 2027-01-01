@@ -37,6 +37,8 @@ EVENT_ARGUMENTS = {
 CONTINUOUS_EVENTS = {"키_누름_중", "자신_클릭_중", "닿는_중", "업데이트될_때"}
 CONTACT_EVENTS = {"닿았을_때", "닿는_중", "닿는_중_종료"}
 LIFETIME_EVENTS = {"시작했을_때", "활성화됐을_때", "비활성화됐을_때", "삭제됐을_때", "멈췄을_때"}
+# Originals and clones together. The C# side checks the same number in StageLimits.
+MAXIMUM_ACTORS = 256
 
 
 async def invoke(function, *args, **kwargs):
@@ -350,8 +352,8 @@ class ProjectRuntime:
         self.require_running()
         if source.deleted or source.deleting:
             raise ReferenceError("이미 삭제된 객체는 복제할 수 없어요.")
-        if len(self.actors) >= 64:
-            raise RuntimeError("캐릭터는 복제한 객체를 포함하여 64개까지 만들 수 있어요.")
+        if len(self.actors) >= MAXIMUM_ACTORS:
+            raise RuntimeError(f"캐릭터는 복제한 객체를 포함하여 {MAXIMUM_ACTORS}개까지 만들 수 있어요.")
         self.clone_sequence += 1
         specification = {
             "name": source.name, "tag": source.get_tag(), "file": source.filename, "kind": source.kind,
@@ -942,7 +944,7 @@ class ProjectRuntime:
             reference = self.object_references.get(name.identity)
             matches = [reference._object] if reference else []
         else:
-            # At most 64 actors. Read current names and tags directly, including inactive templates.
+            # Few actors. Read current names and tags directly, including inactive templates.
             matches = [obj for obj in self.objects if obj.name == name]
         if tag is not None:
             matches = [obj for obj in matches if obj.get_tag() == tag]

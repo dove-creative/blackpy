@@ -7,11 +7,9 @@
     <Product>blackpy</Product>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Box2D.NET" Version="3.1.654" />
-    <PackageReference Include="BlackThunder.UniEngine" Version="0.1.13" />
-    <!-- UniEngine depends on the Rapier native libraries for its Spatial System adapter. BlackPy uses Box2D.NET,
-         so keep them out of the runtime and the wheel. -->
-    <PackageReference Include="BlackThunder.Rapier.Native" Version="0.36.1" ExcludeAssets="native" />
+    <PackageReference Include="BlackThunder.UniEngine" Version="0.1.14" />
+    <!-- Brings the native physics engine behind UniEngine's 2D physical space. -->
+    <PackageReference Include="BlackThunder.Rapier.Native" Version="0.36.1" />
     <PackageReference Include="BlackThunder.BlackboxSystem" Version="0.2.1" />
     <Content Update="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../distribution/_blackpy*.py" Link="%(Filename)%(Extension)"
@@ -19,4 +17,12 @@
     <Content Include="../../distribution/blackpy.py" Link="blackpy.py"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- BlackPy is 2D only, so the 3D native library stays out of the runtime and the wheel. -->
+  <Target Name="ExcludeRapier3D" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(Filename)' == 'rapier3d_ffi'" />
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+                                    Condition="'%(Filename)' == 'rapier3d_ffi'" />
+    </ItemGroup>
+  </Target>
 </Project>

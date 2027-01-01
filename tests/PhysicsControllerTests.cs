@@ -470,6 +470,116 @@ namespace BlackThunder.BlackPy.Tests
             Assert.That(result.Actors[0].X, Is.EqualTo(-50).Within(0.8));
         }
 
+        [TestCase("물리")]
+        [TestCase("충돌만")]
+        public void WalkingAcrossSeparateTilesDoesNotCatchOnTheirSeams(string mode)
+        {
+            var actors = TileMap(mode);
+            _physics.BeginRun("run", actors.Length);
+            Step(0.5, actors);
+            PhysicsStepResult state = null!;
+            for (int i = 0; i < 360; i++) state = Step(1.0 / 120, actors, Command(1, "move", 200.0 / 120, 0));
+            // The last tile stands on the floor as a real wall.
+            Assert.That(state.Actors[0].X, Is.EqualTo(205).Within(0.8));
+            Assert.That(state.Actors[0].Contacts, Does.Contain("actor-" + actors.Length));
+        }
+
+        [TestCase(0)]
+        [TestCase(6)]
+        public void JumpingAgainstAWallOfSeparateTilesDoesNotCatchOnTheirSeams(double jump)
+        {
+            double Height(int tiles)
+            {
+                // Both walls cover the same height; only the number of tiles differs.
+                var actors = new PhysicsActorState[tiles + 1];
+                actors[0] = Actor(1, "물리", -1, jump == 0 ? 200 : -275);
+                for (int i = 0; i < tiles; i++)
+                {
+                    actors[i + 1] = Actor(i + 2, x: 45, y: -300 + 600.0 / tiles * (i + 0.5));
+                    actors[i + 1].Width = 40;
+                    actors[i + 1].Height = 600.0 / tiles;
+                }
+                _physics.BeginRun("run", actors.Length);
+                Step(0, actors, Command(1, "impulse", 0, jump));
+                var total = 0.0;
+                for (int i = 0; i < 90; i++)
+                    total += Step(1.0 / 120, actors, Command(1, "move", 200.0 / 120, 0)).Actors[0].Y;
+                return total / 90;
+            }
+
+            Assert.That(Height(15), Is.EqualTo(Height(1)).Within(1));
+        }
+
+        [TestCase("move")]
+        [TestCase("hide")]
+        [TestCase("trigger")]
+        public void JoinedTilesKeepTheirIdentityAndStopHoldingOnceTheyLeave(string change)
+        {
+            _physics.BeginRun("run", 4);
+            var actors = new[] { Actor(1, "물리", 0, 25), Actor(2, x: -50, y: -25), Actor(3, y: -25), Actor(4, x: 50, y: -25) };
+            actors[0].Width = 30;
+            var resting = Step(1, actors).Actors[0];
+            Assert.That(resting.Y, Is.EqualTo(25).Within(0.8));
+            Assert.That(resting.Contacts, Is.EqualTo(new[] { "actor-3" }));
+
+            PhysicsCommand command;
+            if (change == "move") command = Command(3, "teleport", 300, 200);
+            else if (change == "hide") command = Command(3, "visible", 0);
+            else command = new PhysicsCommand { Id = "actor-3", Kind = "mode", Mode = "충돌만", Trigger = true };
+            if (change == "hide") actors[2].Visible = false;
+            if (change == "trigger") actors[2].Trigger = true;
+            // The command alone has to open the hole, before the next step.
+            var open = Step(0, actors, command, Command(1, "move", 0, -60));
+            Assert.That(open.Actors[0].Y, Is.EqualTo(-35).Within(0.8));
+            Assert.That(Step(0.2, actors).Actors[0].Y, Is.LessThan(-50));
+        }
+
+        [Test]
+        public void AMovingPlatformCarriesNothingButStillHoldsWhatRestsOnIt()
+        {
+            _physics.BeginRun("run", 2);
+            var actors = new[] { Actor(1, "물리", 0, 0), Actor(2, y: -100) };
+            actors[1].Width = 400;
+            Step(1, actors);
+            PhysicsStepResult state = null!;
+            for (int i = 0; i < 120; i++) state = Step(1.0 / 120, actors, Command(2, "move", 0, -0.5));
+            Assert.That(state.Actors[1].Y, Is.EqualTo(-160).Within(0.8));
+            Assert.That(state.Actors[0].Y, Is.EqualTo(-110).Within(1.5));
+        }
+
+        [Test]
+        public void SlidingAcrossSeparateTilesDoesNotCatchOnTheirSeams()
+        {
+            var actors = TileMap("물리");
+            _physics.BeginRun("run", actors.Length);
+            Step(0.5, actors);
+            var distances = new double[2];
+            var start = Step(0, actors).Actors[0].X;
+            distances[0] = Step(2, actors, Command(1, "impulse", 5, 0)).Actors[0].X - start;
+
+            _physics.BeginRun("run", 2);
+            var floor = Actor(2, y: -120);
+            floor.Width = 800;
+            floor.Height = 40;
+            var plain = new[] { Actor(1, "물리", -300, -75), floor };
+            Step(0.5, plain);
+            start = Step(0, plain).Actors[0].X;
+            distances[1] = Step(2, plain, Command(1, "impulse", 5, 0)).Actors[0].X - start;
+            Assert.That(distances[0], Is.EqualTo(distances[1]).Within(5));
+            Assert.That(distances[0], Is.GreaterThan(100));
+        }
+
+        // A walker above a row of 40 wide tiles that ends in a wall.
+        private static PhysicsActorState[] TileMap(string mode)
+        {
+            var actors = new PhysicsActorState[16];
+            actors[0] = Actor(1, mode, -300, -75);
+            for (int i = 1; i < 15; i++) actors[i] = Actor(i + 1, x: -360 + i * 40, y: -120);
+            actors[15] = Actor(16, x: 250, y: -80);
+            for (int i = 1; i < 16; i++) actors[i].Width = actors[i].Height = 40;
+            return actors;
+        }
+
         private PhysicsStepResult Step(double time, PhysicsActorState[] actors, params PhysicsCommand[] commands) =>
             _physics.Step(new PhysicsStepRequest
             {

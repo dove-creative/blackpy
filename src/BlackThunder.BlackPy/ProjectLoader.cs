@@ -274,8 +274,8 @@ namespace BlackThunder.BlackPy
             if (!SceneController.IsBackgroundKind(project.Background.Kind))
                 throw Invalid("준비된 배경 모양을 사용해 주세요.");
             ValidateCostumes(project.Background.Costumes, project.Background.Kind, true);
-            if (project.Actors == null || project.Actors.Length > 64)
-                throw Invalid("캐릭터 목록에는 최대 64개까지 넣을 수 있습니다.");
+            if (project.Actors == null || project.Actors.Length > StageLimits.MaximumActors)
+                throw Invalid($"캐릭터 목록에는 최대 {StageLimits.MaximumActors}개까지 넣을 수 있습니다.");
 
             var names = new HashSet<string>(StringComparer.Ordinal) { "배경", "마우스" };
             ValidateFile(project.Background.File);

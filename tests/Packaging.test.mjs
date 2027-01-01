@@ -35,12 +35,12 @@ with zipfile.ZipFile(sys.argv[1]) as wheel:
         "blackpy/_runtime/_blackpy_runner.py", "blackpy/_runtime/wwwroot/index.html",
         "blackpy/_runtime/licenses/BlackPy.LICENSE.md", "blackpy/_runtime/licenses/UniEngine.LICENSE.md",
         "blackpy/_runtime/licenses/BlackboxSystem.LICENSE.md", "blackpy/_templates/_blackpy/__builtins__.pyi",
-        "blackpy/_runtime/licenses/Box2D.NET.LICENSE.md", "blackpy/_runtime/Box2D.NET.dll",
+        "blackpy/_runtime/licenses/Rapier.LICENSE.md", "blackpy/_runtime/rapier2d_ffi.dll",
         "_blackpy_autostart.py", "blackpy_autostart.pth", "blackpy/_editor/__builtins__.pyi",]) {
         assert.ok(inspection.names.includes(name), name);
     }
     assert.ok(inspection.names.some(name => name.endsWith("/THIRD-PARTY-NOTICES.txt")));
-    assert.ok(inspection.names.every(name => !name.toLowerCase().includes("rapier")), "Rapier natives are not shipped");
+    assert.ok(inspection.names.every(name => !/rapier3d|box2d/i.test(name)), "Only the 2D Rapier native is shipped");
     assert.ok(inspection.names.every(name => !name.includes("__pycache__") && !name.endsWith(".pyc")));
     const install = ["-m", "pip", "install", "--no-index", "--no-deps", wheel];
     invoke(python, install);

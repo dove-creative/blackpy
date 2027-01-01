@@ -15,7 +15,7 @@
 
 Windows x64, .NET 10 SDK, PowerShell 7, Python 3.10 이상을 사용한다. 전체 검증에는 Node.js 22 이상이 필요하다. C# 언어 버전은 9이며 nullable 참조 형식은 사용하고 암시적 using은 사용하지 않는다.
 
-BlackThunder 라이브러리는 저장소에 포함된 로컬 NuGet 패키지를 사용하고, Box2D.NET은 고정 버전의 NuGet.org 패키지를 복원한다. 라이브러리 소스 서브모듈을 초기화하지 않아도 빌드할 수 있다. Box2D.NET을 처음 복원할 때는 NuGet.org에 접근할 수 있어야 한다.
+BlackThunder 라이브러리와 물리 엔진의 네이티브 DLL은 저장소에 포함된 로컬 NuGet 패키지를 사용한다. 라이브러리 소스 서브모듈을 초기화하지 않아도 빌드할 수 있다.
 
 ```powershell
 $env:NUGET_PACKAGES = Join-Path (Get-Location) '.cache/nuget'
@@ -160,22 +160,21 @@ git submodule update --init -- references/uniengine
 
 ## NuGet 의존성
 
-BlackPy는 UniEngine과 BlackboxSystem, Box2D.NET을 NuGet으로 직접 참조한다. UniEngine의 BlackboxSystem 의존성과 BlackPy의 직접 참조는 최종 앱에서 같은 패키지 버전으로 해석된다. 직접 선택한 버전은 UniEngine이 사용하는 API와 바이너리 호환성을 유지해야 한다.
+BlackPy는 UniEngine과 BlackboxSystem, Rapier.Native를 NuGet으로 직접 참조한다. UniEngine의 BlackboxSystem 의존성과 BlackPy의 직접 참조는 최종 앱에서 같은 패키지 버전으로 해석된다. 직접 선택한 버전은 UniEngine이 사용하는 API와 바이너리 호환성을 유지해야 한다.
 
 현재 고정 자료는 다음과 같다.
 
 | 패키지 | 버전 | 소스 커밋 |
 | --- | --- | --- |
-| `BlackThunder.UniEngine` | `0.1.13` | `54c0a557b1f30c64e0596f17d9babfc7c86c7f8d` |
+| `BlackThunder.UniEngine` | `0.1.14` | `592485003ddb2f8995d497bd84c9d4bf8d6a11b2` |
 | `BlackThunder.BlackboxSystem` | `0.2.1` | `05eeecbd57c7884b86bcf97e073003a9c94e6fb1` |
 | `BlackThunder.Rapier.Native` | `0.36.1` | [dimforge/rapier `475caa3`](https://github.com/dimforge/rapier/commit/475caa3ff4646fd9a796b67d14116256f4962bc7) |
-| `Box2D.NET` | `3.1.654` | [3.1.654 태그](https://github.com/ikpil/Box2D.NET/tree/3.1.654) |
 
-BlackThunder 패키지의 버전·소스·SHA-256 기준은 [source-manifest.json](../packages/source-manifest.json)이다. `NuGet.config`는 `BlackThunder.*` 패키지를 `packages` 로컬 피드에서 복원하도록 지정한다. 라이브러리마다 외부 개발 폴더를 직접 프로젝트 참조하지 않는다. 현재 UniEngine 패키지의 검증 결과는 [UniEngine 0.1.13 갱신 검증 기록](검증%20기록/2026-12-31%20UniEngine%200.1.13%20갱신.md)에 있다.
+BlackThunder 패키지의 버전·소스·SHA-256 기준은 [source-manifest.json](../packages/source-manifest.json)이다. `NuGet.config`는 `BlackThunder.*` 패키지를 `packages` 로컬 피드에서 복원하도록 지정한다. 라이브러리마다 외부 개발 폴더를 직접 프로젝트 참조하지 않는다. 현재 UniEngine 패키지의 검증 결과는 [UniEngine 물리 전환 검증 기록](검증%20기록/2027-01-01%20UniEngine%20물리%20전환.md)에 있다.
 
-UniEngine은 0.1.4부터 공간 시스템의 Rapier 어댑터가 쓰는 네이티브 라이브러리를 `BlackThunder.Rapier.Native` 패키지 의존성으로 받는다. BlackPy는 물리에 Box2D.NET을 사용하므로 이 패키지를 `ExcludeAssets="native"`로 직접 참조하여 실행부와 wheel에 Rapier DLL을 넣지 않는다. 배포하지 않으므로 Rapier의 라이선스 고지도 동봉하지 않는다.
+UniEngine은 0.1.4부터 공간 시스템의 Rapier 어댑터가 쓰는 네이티브 라이브러리를 `BlackThunder.Rapier.Native` 패키지 의존성으로 받는다. BlackPy의 물리는 이 가운데 `rapier2d_ffi.dll`을 사용하므로 실행부와 wheel에 함께 넣는다. 사용하지 않는 `rapier3d_ffi.dll`은 프로젝트의 `ExcludeRapier3D` 대상이 빌드와 배포에서 제외한다. 두 DLL은 Windows x64 전용이다.
 
-물리 엔진은 [Box2D.NET](https://www.nuget.org/packages/Box2D.NET/3.1.654)의 순수 C# 구현을 사용한다. .NET 10용 패키지에는 추가 패키지 의존성이 없으며 Python 패키지나 엔진의 예제용 렌더링 라이브러리를 배포하지 않는다. MIT 라이선스 원문은 [3.1.654 LICENSE](https://github.com/ikpil/Box2D.NET/blob/3.1.654/LICENSE)에서 가져온 [Box2D.NET.LICENSE.md](../packages/Box2D.NET.LICENSE.md)에 보관한다. Publish는 이 고지를 공통 실행부의 licenses에 복사하며 wheel에도 같은 실행부·고지를 포함한다.
+물리는 UniEngine의 `PhysicalSpace2D`로 계산하며 엔진은 [Rapier 0.36.1](https://github.com/dimforge/rapier)이다. Rapier는 Apache License 2.0을 따르고 정적으로 연결한 Rust 라이브러리 일부는 MIT 또는 Zlib 라이선스를 따른다. 라이선스 원문과 라이브러리 목록은 [Rapier.LICENSE.md](../packages/Rapier.LICENSE.md)에 보관하며, Rapier.Native 패키지를 갱신할 때 패키지 안의 Cargo.lock에 맞추어 함께 갱신한다. Publish는 이 고지를 공통 실행부의 licenses에 복사하며 wheel에도 같은 실행부·고지를 포함한다.
 
 `Verify-Dependencies.ps1`은 포함된 패키지의 SHA-256과 직접 참조 버전을 검사한다. `-IncludeSource`는 초기화된 두 소스 서브모듈의 고정 커밋도 검사한다.
 
@@ -187,7 +186,7 @@ UniEngine은 0.1.4부터 공간 시스템의 Rapier 어댑터가 쓰는 네이�
 
 이 스크립트는 고정 커밋을 사용하며 기존 고정 패키지를 덮어쓰지 않는다. 패키지 갱신은 서브모듈 커밋, 생성 버전, 프로젝트 참조, 출처 기록을 함께 검토하는 작업이다. 갱신을 검증한 뒤 참조되지 않는 이전 패키지는 제거한다.
 
-캐릭터별 스크립트의 명령·상태 접근·이벤트는 Python 런타임에서 처리한다. C# 실행부는 등록된 이동·회전과 Box2D.NET 물리를 독립된 최대 60Hz 주기로 갱신하고 장면을 발행한다. Python은 명령과 표현 상태를 교환하고 완료된 위치·방향을 받은 뒤 학생 코드를 이어 간다. UniEngine 의존성은 위 표의 main 커밋과 패키지로 고정한다.
+캐릭터별 스크립트의 명령·상태 접근·이벤트는 Python 런타임에서 처리한다. C# 실행부는 등록된 이동·회전과 UniEngine 물리를 독립된 최대 60Hz 주기로 갱신하고 장면을 발행한다. Python은 명령과 표현 상태를 교환하고 완료된 위치·방향을 받은 뒤 학생 코드를 이어 간다. UniEngine 의존성은 위 표의 main 커밋과 패키지로 고정한다.
 
 ## 문서와 변경 검증
 

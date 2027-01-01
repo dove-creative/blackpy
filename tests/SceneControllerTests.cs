@@ -61,13 +61,13 @@ namespace BlackThunder.BlackPy.Tests
         }
 
         [Test]
-        public void SixtyFourSpritesWithFullUnicodeSpeechFitTheRequestLimit()
+        public void TheMostSpritesWithFullUnicodeSpeechFitTheRequestLimit()
         {
             var scene = new SceneController();
             scene.BeginRun("run");
             var frame = Frame("run");
             frame.Scene.Message = new string('가', 200);
-            frame.Scene.Sprites = new SpriteState[64];
+            frame.Scene.Sprites = new SpriteState[StageLimits.MaximumActors];
 
             for (int i = 0; i < frame.Scene.Sprites.Length; i++)
             {
@@ -85,9 +85,9 @@ namespace BlackThunder.BlackPy.Tests
             }
 
             scene.Submit(frame);
-            Assert.That(scene.State.Sprites.Length, Is.EqualTo(64));
+            Assert.That(scene.State.Sprites.Length, Is.EqualTo(StageLimits.MaximumActors));
             Assert.That(JsonSerializer.SerializeToUtf8Bytes(frame, StateMessage.JsonOptions).Length,
-                Is.LessThanOrEqualTo(262144));
+                Is.LessThan(4 * 1024 * 1024));
         }
 
         [Test]
