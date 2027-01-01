@@ -146,8 +146,8 @@ namespace BlackThunder.BlackPy
                 throw Invalid("준비된 배경 이름을 사용해 주세요.");
             if (scene.Message == null || scene.Message.Length > 200)
                 throw Invalid("장면 안내는 200자까지 사용할 수 있습니다.");
-            if (scene.Sprites == null || scene.Sprites.Length > 64)
-                throw Invalid("한 장면에는 캐릭터를 64개까지 놓을 수 있습니다.");
+            if (scene.Sprites == null || scene.Sprites.Length > StageLimits.MaximumActors)
+                throw Invalid($"한 장면에는 캐릭터를 {StageLimits.MaximumActors}개까지 놓을 수 있습니다.");
             if (scene.Stamps == null || scene.Stamps.Length > 2048)
                 throw Invalid("한 장면에는 도장을 2048개까지 찍을 수 있습니다.");
             if (!ValidImage(scene.BackgroundImage)) throw Invalid("배경 이미지 이름을 확인해 주세요.");

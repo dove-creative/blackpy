@@ -5,6 +5,12 @@ using System.Threading.Channels;
 
 namespace BlackThunder.BlackPy
 {
+    public static class StageLimits
+    {
+        // Originals and clones together. The Python runtime keeps the same number.
+        public const int MaximumActors = 256;
+    }
+
     public class BlackPyException : Exception
     {
         public int StatusCode { get; }

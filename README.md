@@ -122,4 +122,4 @@ node --test tests/Web*.test.mjs
 
 ## 라이선스
 
-BlackPy와 Box2D.NET은 MIT 라이선스로 배포된다. [BlackPy 라이선스](LICENSE.md)와 [Box2D.NET 고지](packages/Box2D.NET.LICENSE.md)를 참고한다.
+BlackPy는 MIT 라이선스로 배포되며, 함께 들어 있는 물리 엔진 Rapier는 Apache License 2.0을 따른다. [BlackPy 라이선스](LICENSE.md)와 [Rapier 고지](packages/Rapier.LICENSE.md)를 참고한다.

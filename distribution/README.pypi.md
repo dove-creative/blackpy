@@ -82,4 +82,4 @@ Python·Pylance 확장은 한글 명령의 이름과 인자를 안내한다. 이
 
 ## 라이선스
 
-[BlackPy](https://github.com/dove-creative/blackpy/blob/main/LICENSE.md)와 [Box2D.NET](https://github.com/dove-creative/blackpy/blob/main/packages/Box2D.NET.LICENSE.md)은 MIT 라이선스로 배포된다.
+[BlackPy](https://github.com/dove-creative/blackpy/blob/main/LICENSE.md)는 MIT 라이선스로 배포되며, 함께 들어 있는 물리 엔진 [Rapier](https://github.com/dove-creative/blackpy/blob/main/packages/Rapier.LICENSE.md)는 Apache License 2.0을 따른다.
