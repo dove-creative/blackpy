@@ -254,7 +254,7 @@ test("start and restart move focus to the stage so the first key reaches the new
             ["keydown", "keyup"],);
         app.state(runId, "completed");
     }
-    assert.match(app.element("input-hint").textContent, /바로 키보드/);
+    assert.equal(app.element("input-hint").textContent, "");
 },);
 
 test("run waits for the asset preparation and sends its identity", async () => {
@@ -394,7 +394,7 @@ test("all actor positions and live lookup names update without object selection"
     },);
     await setImmediate();
     await pause(220);
-    assert.equal(app.element("instance-empty").hidden, true);
+    assert.equal(app.element("instance-area").hidden, false);
     assert.deepEqual(instanceCards(app), [
         ['고양이 "하나"', "x 15 · y 20 · 90°", "보임"], ['자동차 "둘"', "x 100 · y 40 · 0°", "보임"],
     ]);
@@ -642,6 +642,7 @@ test("a finished scene stays until the layout button, and a running stage cannot
     app.state("one", "running", scene);
     await setImmediate();
     const button = app.element("layout-button");
+    assert.match(app.element("input-hint").textContent, /^무대를 누른 뒤/);
     app.element("stage").emit("pointerdown", pointer(0, 0));
     app.window.emit("pointerup", pointer(100, 0));
     assert.equal(button.hidden, true);
@@ -649,8 +650,10 @@ test("a finished scene stays until the layout button, and a running stage cannot
     assert.equal(button.hidden, false);
     app.element("stage").emit("pointerdown", pointer(0, 0));
     app.window.emit("pointerup", pointer(100, 0));
+    assert.match(app.element("input-hint").textContent, /처음 배치 보기/);
     button.emit("click");
     assert.equal(button.hidden, true);
+    assert.equal(app.element("input-hint").textContent, "");
     assert.ok(!app.requests.some(request => request.url === "/api/layout"));
     app.element("stage").emit("pointerdown", pointer(0, 0));
     app.window.emit("pointerup", pointer(100, 0));

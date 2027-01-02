@@ -14,9 +14,9 @@
      * The host supplies sprites(), run() (null before a run), selected(), select(id), thumbnailKey(sprite) and thumbnail(canvas, sprite).
      */
     class InstanceCards {
-        constructor(list, empty, host) {
+        constructor(list, area, host) {
             this.list = list;
-            this.empty = empty;
+            this.area = area;
             this.host = host;
             this.cards = new Map();
             this.numbers = new Map();
@@ -63,7 +63,7 @@
                 this.cards.delete(id);
             }
 
-            this.empty.hidden = sprites.length > 0;
+            this.area.hidden = sprites.length === 0;
         }
 
         // A number stays with its object for the whole run, even after others disappear.

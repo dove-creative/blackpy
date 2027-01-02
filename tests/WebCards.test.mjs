@@ -24,24 +24,25 @@ globalThis.window = { setTimeout };
 
 function setup() {
     const host = { list: [], chosen: null, runId: "one", drawn: 0, asked: 0 };
-    const list = new Element(), empty = new Element();
-    const cards = new InstanceCards(list, empty, {
+    const list = new Element(), area = new Element();
+    const cards = new InstanceCards(list, area, {
         sprites: () => { host.asked++; return host.list; }, run: () => host.runId, selected: () => host.chosen,
         select: id => { host.chosen = id; cards.update(); },
         thumbnailKey: sprite => sprite.image, thumbnail: () => { host.drawn++; },
     });
     const names = () => list.children.map(card => card.children[1].children[0].textContent);
-    return { host, list, empty, cards, names };
+    return { host, list, area, cards, names };
 }
 const bee = (id, extra = {}) => ({ id, label: "벌", image: "벌.png", x: 0, y: 0, heading: 0, ...extra });
 
 test("every clone has a card whose number stays while others disappear", () => {
-    const { host, list, empty, cards, names } = setup();
+    const { host, list, area, cards, names } = setup();
     cards.update();
-    assert.equal(empty.hidden, false);
+    assert.equal(area.hidden, true);
     host.list = [bee("actor-1")];
     cards.update();
     assert.deepEqual(names(), ["벌"]);
+    assert.equal(area.hidden, false);
     host.list = [bee("actor-1", { active: false }), bee("clone-1", { visible: false }), bee("clone-2", { x: -0.2, heading: -90 })];
     cards.update();
     assert.deepEqual(names(), ["벌 1", "벌 2", "벌 3"]);

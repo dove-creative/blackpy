@@ -141,7 +141,7 @@
     });
 
     const cards = new window.BlackPyCards.InstanceCards(
-        document.getElementById("instance-cards"), document.getElementById("instance-empty"), {
+        document.getElementById("instance-cards"), document.getElementById("instance-area"), {
             sprites: () => visibleScene().sprites,
             run: () => layoutVisible() ? null : state.runId,
             selected: () => selectedId,
@@ -595,9 +595,7 @@
                 : "무대를 누른 뒤 마우스나 키보드로 놀아요.")
             : (state.scene?.active && !showingLayout
                 ? "캐릭터를 옮기려면 ‘처음 배치 보기’를 눌러요. 코드를 바꾼 뒤 다시 시작해요."
-                : (visibleScene().displays?.length
-                    ? "끌어서 옮기고, 눌러서 고른 뒤 Delete로 지워요. Ctrl+Z로 되돌려요. 점수판을 누르면 변수를 연결해요."
-                    : "캐릭터를 끌어서 옮기고, 눌러서 고른 뒤 Delete로 지워요. Ctrl+Z로 되돌려요. 시작하면 바로 키보드로 놀 수 있어요."));
+                : "");
     }
 
     async function sendInput(packet, signal) {
