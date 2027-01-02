@@ -19,7 +19,6 @@
     const startButton = document.getElementById("start-button");
     const stopButton = document.getElementById("stop-button");
     const restartButton = document.getElementById("restart-button");
-    const positionReport = document.getElementById("position-report");
     const sceneMessage = document.getElementById("scene-message");
     const inputHint = document.getElementById("input-hint");
     const categories = document.getElementById("categories");
@@ -60,13 +59,15 @@
     let preparedAssets = null;
     let selectedCategory = "events";
     let lookupName = "고양이";
-    let positionSummary = "";
     let projectRequest = 0;
     let outputCount = 0;
     let pointerPosition = { x: 0, y: 0 };
     let displayPrompt = 0;
     // The last frame of a finished run stays on the stage until the student asks for the layout.
     let showingLayout = false;
+    let selectedId = null;
+    // Quick key presses wait for the one before them instead of being lost.
+    let layoutEdits = Promise.resolve();
     const heldKeys = new Map();
     const heldPointerButtons = new Set();
     const ignoredPointerButtons = new Set();
@@ -111,6 +112,7 @@
         items: document.getElementById("tray-items"),
         empty: document.getElementById("tray-empty"),
         ghost: document.getElementById("drag-ghost"),
+        sample: document.getElementById("display-sample"),
     }, {
         ready: canArrange,
         sprites: () => window.BlackPyPalette.previewScene(project).sprites,
@@ -119,12 +121,105 @@
         addPicture: (file, request) => changeLayout("/api/pictures?" + new URLSearchParams({
             name: file.name.normalize("NFC"), x: request.x, y: request.y, active: request.active,
         }), "application/octet-stream", file),
+        addDisplay: async position => {
+            await changeLayout("/api/layout/display", "application/json", JSON.stringify(position));
+            const added = window.BlackPyPalette.previewScene(project).displays.at(-1);
+            select(window.BlackPyLayout.displayId(added));
+            openDisplay(added);
+        },
+        placeDisplay: (name, position) => changeLayout("/api/layout/display/place", "application/json",
+            JSON.stringify({ name, ...position })),
+        openDisplay,
+        displayThumbnail: window.BlackPyDisplay.drawThumbnail,
         showLayout,
         redraw: () => { updateTray(); requestDraw(); },
         notify: message => { actionNotice = message; updateControls(); },
+        selected: () => selectedId,
+        select,
         thumbnail: (target, sprite) => window.BlackPySceneRenderer.drawThumbnail(
             target, sprite, projectImages.get(sprite.image)?.image || null),
     });
+
+    const cards = new window.BlackPyCards.InstanceCards(
+        document.getElementById("instance-cards"), document.getElementById("instance-area"), {
+            sprites: () => visibleScene().sprites,
+            run: () => layoutVisible() ? null : state.runId,
+            selected: () => selectedId,
+            select,
+            thumbnailKey: sprite => [sprite.kind, sprite.image, sprite.tint, sprite.hue,
+                projectImages.get(sprite.image)?.url].join("|"),
+            thumbnail: (target, sprite) => window.BlackPySceneRenderer.drawThumbnail(
+                target, sprite, projectImages.get(sprite.image)?.image || null),
+        },);
+
+    function layoutVisible() {
+        return showingLayout || !state.scene?.active;
+    }
+
+    function select(id) {
+        if (selectedId === id) return;
+        selectedId = id;
+        updateTray();
+        cards.update();
+        requestDraw();
+    }
+
+    // Characters are counted again after every edit, so the choice follows its name.
+    function keepSelection(previous) {
+        const index = previous ? project.actors.findIndex((actor, order) =>
+            actor.name === previous.label && (previous.repeated ? `actor-${order + 1}` === selectedId : true)) : -1;
+        if (!selectedDisplay()) selectedId = index < 0 ? null : `actor-${index + 1}`;
+    }
+
+    function selectedDisplay() {
+        return window.BlackPyPalette.previewScene(project).displays
+            .find(display => window.BlackPyLayout.displayId(display) === selectedId);
+    }
+
+    function selectedActor() {
+        const sprites = window.BlackPyPalette.previewScene(project).sprites;
+        const sprite = sprites.find(item => item.id === selectedId);
+        return sprite && { index: sprites.indexOf(sprite), label: sprite.label,
+            repeated: sprites.filter(item => item.label === sprite.label).length > 1 };
+    }
+
+    function editLayout(edit) {
+        layoutEdits = layoutEdits.then(async () => {
+            if (!canArrange() || layout.drag) return;
+            try { await edit(); } catch (error) {
+                actionNotice = error instanceof Error ? error.message : "배치를 바꾸지 못했어요.";
+                updateControls();
+            }
+        });
+    }
+
+    function removeSelected() {
+        const display = layoutVisible() ? selectedDisplay() : null;
+        if (display) return changeLayout("/api/layout/display/remove", "application/json",
+            JSON.stringify({ name: display.name }));
+        const actor = layoutVisible() ? selectedActor() : null;
+        if (!actor) throw new Error("캐릭터나 점수판을 눌러 고른 뒤 Delete를 눌러요. 배경은 지울 수 없어요.");
+        return changeLayout("/api/layout/remove", "application/json",
+            JSON.stringify({ index: actor.index, name: actor.label }));
+    }
+
+    function pressEditKey(event) {
+        // Typing in the console or the block search keeps its own keys.
+        if (event.defaultPrevented || event.isComposing || state.status === "running"
+            || event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
+        const command = (event.ctrlKey || event.metaKey) && !event.altKey;
+        // The physical key works in the Korean input mode too.
+        const history = !command ? null : event.code === "KeyZ" ? (event.shiftKey ? "redo" : "undo")
+            : event.code === "KeyY" ? "redo" : null;
+
+        if (history) {
+            event.preventDefault();
+            editLayout(() => changeLayout(`/api/layout/${history}`, "application/json", "{}"));
+        } else if (event.code === "Delete" && !command && !event.altKey && !event.shiftKey && !event.repeat) {
+            event.preventDefault();
+            editLayout(removeSelected);
+        }
+    }
 
     function canArrange() {
         return connected && receivedSnapshot && !requestPending && project !== null && state.status !== "running";
@@ -133,7 +228,7 @@
     function showLayout() {
         showingLayout = true;
         displayInput.update(null, null);
-        updatePosition();
+        cards.request();
         updateControls();
         requestDraw();
     }
@@ -149,12 +244,17 @@
             const value = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(value.error || "배치를 저장하지 못했어요. 다시 옮겨 주세요.");
             const request = ++projectRequest;
+            const previous = selectedActor();
             project = value;
+            keepSelection(previous);
+            displayFeedback.textContent = "";
+            if (!value.displays?.some(display => display.name === displayInput.current?.runId))
+                displayInput.update(null, null);
             actionNotice = "";
             updateLookupName();
-            updatePosition();
-            // Moving a character keeps the same pictures.
-            if (path !== "/api/layout") await loadImages(value, request);
+            cards.request();
+            // Only these edits can bring a picture, which may reuse the name of an old one.
+            if (/^\/api\/(pictures|layout\/(undo|redo)$)/.test(path)) await loadImages(value, request);
         } finally {
             requestPending = false;
             updateControls();
@@ -165,14 +265,15 @@
     function updateTray() {
         const pictures = (project?.actors || []).map(actor =>
             [actor.name, actor.active !== false, actor.image, projectImages.get(actor.image)?.url]);
-        layout.render(JSON.stringify(pictures), state.status === "running");
+        layout.render(JSON.stringify([pictures, selectedId]), state.status === "running");
         layoutButton.hidden = !canArrange() || showingLayout || !state.scene?.active;
     }
 
     function visibleScene() {
         const preview = window.BlackPyPalette.previewScene(project);
         if (state.scene?.active && !showingLayout) return state.scene;
-        return { ...preview, sprites: layout.preview(preview.sprites), displays: state.scene?.displays?.length ? state.scene.displays : preview.displays };
+        return { ...preview, sprites: layout.preview(preview.sprites),
+            displays: layout.previewDisplays(preview.displays) };
     }
 
     function openDisplay(display) {
@@ -233,7 +334,7 @@
 
             project = body;
             updateLookupName();
-            updatePosition();
+            cards.request();
             updateControls();
             requestDraw();
             void loadImages(body, request, state.preparationId);
@@ -423,22 +524,6 @@
         }
     }
 
-    function updatePosition() {
-        const sprites = state.scene && !showingLayout ? state.scene.sprites || []
-            : (project ? window.BlackPyPalette.previewScene(project).sprites : []);
-        positionReport.hidden = sprites.length === 0;
-        const labels = sprites.map(sprite =>
-            `${sprite.label} · x ${numberLabel(sprite.x)} · y ${numberLabel(sprite.y)} · 방향 ${numberLabel(sprite.heading)}°`,);
-        const summary = JSON.stringify(labels);
-        if (positionSummary === summary) return;
-        positionSummary = summary;
-        positionReport.replaceChildren(...labels.map(label => {
-            const row = document.createElement("span");
-            row.textContent = label;
-            return row;
-        },),);
-    }
-
     function updateControls() {
         const available = connected && receivedSnapshot && !requestPending;
         startButton.disabled = !available || state.status === "running";
@@ -510,9 +595,7 @@
                 : "무대를 누른 뒤 마우스나 키보드로 놀아요.")
             : (state.scene?.active && !showingLayout
                 ? "캐릭터를 옮기려면 ‘처음 배치 보기’를 눌러요. 코드를 바꾼 뒤 다시 시작해요."
-                : (visibleScene().displays?.length
-                    ? "캐릭터를 끌어서 옮겨요. 디스플레이를 누르면 콘솔에서 표시할 변수를 연결할 수 있어요."
-                    : "캐릭터를 끌어서 옮겨요. 시작하면 바로 키보드로 놀 수 있어요."));
+                : "");
     }
 
     async function sendInput(packet, signal) {
@@ -574,9 +657,12 @@
             const point = pointerPoint(event);
             const display = point && window.BlackPyDisplay.hit(visibleScene().displays || [], point);
             if (display) {
-                event.preventDefault();
-                openDisplay(display);
-            } else if (canArrange() && (showingLayout || !state.scene?.active)) layout.press(event);
+                if (canArrange() && layoutVisible()) layout.pressDisplay(event, display);
+                else {
+                    event.preventDefault();
+                    openDisplay(display);
+                }
+            } else if (canArrange() && layoutVisible()) layout.press(event);
             return;
         }
         if (!inputRunId || (event.button !== 0 && event.button !== 2) || capturedPointer !== null) return;
@@ -663,11 +749,6 @@
         inputQueue.enqueue({ kind: "reset", ...pointerPosition });
     }
 
-    function numberLabel(value) {
-        const rounded = Math.round(value * 10) / 10;
-        return String(Object.is(rounded, -0) ? 0 : rounded);
-    }
-
     function applyState(message) {
         if (!message || !Object.hasOwn(statusLabels, message.status)) {
             return;
@@ -692,6 +773,7 @@
         if (newRun || state.status === "running") {
             showingLayout = false;
             layout.cancel();
+            if (newRun) selectedId = null;
         }
 
         if (Array.isArray(message.output)) {
@@ -700,7 +782,7 @@
 
         const adoptedAssets = newRun && adoptPreparedAssets();
         updateLookupName();
-        updatePosition();
+        cards.request();
         sceneMessage.hidden = state.scene === null || !state.scene.message;
 
         const sceneText = state.scene?.message || "";
@@ -876,6 +958,7 @@
     }
 
     function requestDraw() {
+        cards.request();
         if (drawRequested) return;
         drawRequested = true;
 
@@ -890,6 +973,13 @@
         context.clearRect(0, 0, logicalWidth, logicalHeight);
         const scene = visibleScene();
         window.BlackPySceneRenderer.draw(context, scene, stageImages(), { showLabels: project?.showLabels !== false });
+        const selected = selectedId && scene.sprites.find(sprite => sprite.id === selectedId);
+        if (selected && selected.active !== false)
+            window.BlackPySceneRenderer.drawSelection(context, selected);
+        const board = selectedId && layoutVisible()
+            && scene.displays.find(display => window.BlackPyLayout.displayId(display) === selectedId);
+        if (board) window.BlackPySceneRenderer.drawSelection(context, { x: board.x, y: board.y, heading: 0,
+            width: window.BlackPyDisplay.width * board.scale, height: window.BlackPyDisplay.height * board.scale });
     }
 
     // Moving focus before the request lets the first key press reach the new run.
@@ -914,11 +1004,16 @@
     window.addEventListener("dragover", event => layout.dragOver(event));
     window.addEventListener("dragleave", () => layout.endDragOver());
     window.addEventListener("drop", event => { void layout.drop(event); });
-    document.getElementById("display-input-cancel").addEventListener("click", () => {
+    // The chosen scoreboard stays chosen, so Delete works right after closing its input.
+    const closeDisplayInput = () => {
         if (requestPending) return;
         displayInput.update(null, null);
         updateControls();
         canvas.focus({ preventScroll: true });
+    };
+    document.getElementById("display-input-cancel").addEventListener("click", closeDisplayInput);
+    displayInput.elements.answer.addEventListener("keydown", event => {
+        if (event.key === "Escape" && !event.isComposing) closeDisplayInput();
     });
     canvas.addEventListener("pointerup", releasePointer);
     canvas.addEventListener("pointercancel", releaseInput);
@@ -944,6 +1039,7 @@
         updateInput();
     },);
     window.addEventListener("keyup", releaseKey);
+    window.addEventListener("keydown", pressEditKey);
     window.addEventListener("blur", releaseInput);
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) releaseInput();
@@ -965,6 +1061,8 @@
         connectionNotice = "VS Code에서 Python 파일을 실행해 이 화면을 다시 열어 주세요.";
     }
 
+    window.BlackPyDisplay.drawThumbnail(document.getElementById("display-sample-picture"),
+        { name: "점수판", variable: "", text: "—" });
     resizeCanvas();
     renderPalette();
     updateControls();

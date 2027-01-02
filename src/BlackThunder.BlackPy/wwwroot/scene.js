@@ -442,5 +442,24 @@
         drawSprite(context, { ...sprite, x: 0, y: 0, active: true, visible: true }, image, false);
     }
 
-    window.BlackPySceneRenderer = Object.freeze({ draw, drawThumbnail, rasterizeAsset, transformColor });
+    // Frames the chosen object, also where a hidden one is standing.
+    function drawSelection(context, sprite) {
+        const gap = 7;
+        context.save();
+        context.translate(width / 2 + sprite.x, height / 2 - sprite.y);
+        context.rotate(-sprite.heading * Math.PI / 180);
+        context.beginPath();
+        context.roundRect(-sprite.width / 2 - gap, -sprite.height / 2 - gap,
+            sprite.width + gap * 2, sprite.height + gap * 2, 9);
+        // A light line under the colored one keeps the frame clear on any background.
+        context.strokeStyle = "#ffffff";
+        context.lineWidth = 7;
+        context.stroke();
+        context.strokeStyle = "#2267cb";
+        context.lineWidth = 3;
+        context.stroke();
+        context.restore();
+    }
+
+    window.BlackPySceneRenderer = Object.freeze({ draw, drawThumbnail, drawSelection, rasterizeAsset, transformColor });
 })();

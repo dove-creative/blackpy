@@ -112,12 +112,11 @@ namespace BlackThunder.BlackPy.Tests
                 + "\"variable\":\"점수\",\"x\":-290,\"y\":250,\"scale\":0.8}]}");
             Assert.That(ProjectLoader.ReadSnapshot(project.Path).Project.Actors, Is.Empty);
 
-            ProjectLoader.AddPicture(project.Path, "비행기.svg", Svg(20, 10), -100, -50, true);
-            var added = ProjectLoader.AddPicture(project.Path, "벌.svg", Svg(10, 10), 0, 0, false);
+            new LayoutEditor(project.Path).AddPicture("비행기.svg", Svg(20, 10), -100, -50, true);
+            var added = new LayoutEditor(project.Path).AddPicture("벌.svg", Svg(10, 10), 0, 0, false);
             Assert.That(added.Actors.Select(actor => (actor.Name, actor.X, actor.Y, actor.Active)),
                 Is.EqualTo(new[] { ("벌", 0.0, 0.0, false), ("비행기", -100.0, -50.0, true) }));
-            ProjectLoader.PlaceActor(project.Path,
-                new ActorPlacementRequest { Index = 0, Name = "벌", X = 120, Y = 80, Active = true });
+            new LayoutEditor(project.Path).Place(new ActorPlacementRequest { Index = 0, Name = "벌", X = 120, Y = 80, Active = true });
 
             var saved = ProjectLoader.ReadDefinition(project.Path);
             Assert.That((saved.Actors[0].X, saved.Actors[0].Y, saved.Actors[0].Active), Is.EqualTo((120.0, 80.0, true)));
@@ -136,15 +135,12 @@ namespace BlackThunder.BlackPy.Tests
             using var project = new ProjectTestDirectory();
             project.Definition.Actors[0].Mass = 3;
             project.SaveDefinition();
-            ProjectLoader.PlaceActor(project.Path,
-                new ActorPlacementRequest { Name = "고양이", X = 10, Y = 20, Active = false });
+            new LayoutEditor(project.Path).Place(new ActorPlacementRequest { Name = "고양이", X = 10, Y = 20, Active = false });
             var actor = ProjectLoader.ReadDefinition(project.Path).Actors.Single();
             Assert.That((actor.X, actor.Y, actor.Active, actor.Mass), Is.EqualTo((10.0, 20.0, false, 3.0)));
             var before = File.ReadAllBytes(Path.Combine(project.Path, "project.json"));
-            Assert.That(Assert.Throws<BlackPyException>(() => ProjectLoader.PlaceActor(project.Path,
-                new ActorPlacementRequest { Index = 1, Name = "고양이" }))!.StatusCode, Is.EqualTo(409));
-            Assert.Throws<BlackPyException>(() => ProjectLoader.PlaceActor(project.Path,
-                new ActorPlacementRequest { Name = "고양이", X = 100001 }));
+            Assert.That(Assert.Throws<BlackPyException>(() => new LayoutEditor(project.Path).Place(new ActorPlacementRequest { Index = 1, Name = "고양이" }))!.StatusCode, Is.EqualTo(409));
+            Assert.Throws<BlackPyException>(() => new LayoutEditor(project.Path).Place(new ActorPlacementRequest { Name = "고양이", X = 100001 }));
             Assert.That(File.ReadAllBytes(Path.Combine(project.Path, "project.json")), Is.EqualTo(before));
         }
 
@@ -152,20 +148,20 @@ namespace BlackThunder.BlackPy.Tests
         public void RejectedPicturesNeverReplaceOrLeaveFiles()
         {
             using var project = new ProjectTestDirectory();
-            ProjectLoader.AddPicture(project.Path, "벌.svg", Svg(10, 10), 0, 0, true);
+            new LayoutEditor(project.Path).AddPicture("벌.svg", Svg(10, 10), 0, 0, true);
             foreach (var (file, bytes, status) in new[]
             {
                 ("벌.svg", Svg(20, 20), 409), ("벌.png", Svg(20, 20), 409), ("../밖.svg", Svg(1, 1), 400),
                 ("메모.txt", Svg(1, 1), 400), ("마우스.svg", Svg(1, 1), 400), ("깨짐.png", new byte[40], 400),
             })
                 Assert.That(Assert.Throws<BlackPyException>(() =>
-                    ProjectLoader.AddPicture(project.Path, file, bytes, 0, 0, true))!.StatusCode, Is.EqualTo(status), file);
+                    new LayoutEditor(project.Path).AddPicture(file, bytes, 0, 0, true))!.StatusCode, Is.EqualTo(status), file);
 
             // A name the scoreboard already uses fails only after the picture was written.
             project.Definition.Displays = new[] { new DisplayDefinition { Name = "점수판" } };
             project.SaveDefinition();
             Assert.Throws<BlackPyException>(() =>
-                ProjectLoader.AddPicture(project.Path, "점수판.svg", Svg(1, 1), 0, 0, true));
+                new LayoutEditor(project.Path).AddPicture("점수판.svg", Svg(1, 1), 0, 0, true));
             Assert.That(Directory.GetFiles(Path.Combine(project.Path, "그림")).Select(Path.GetFileName),
                 Is.EqualTo(new[] { "벌.svg" }));
             Assert.That(File.ReadAllBytes(Path.Combine(project.Path, "그림", "벌.svg")), Is.EqualTo(Svg(10, 10)));
@@ -185,6 +181,9 @@ namespace BlackThunder.BlackPy.Tests
             Assert.That(Assert.ThrowsAsync<BlackPyException>(() =>
                 session.AddPictureAsync("벌.svg", Svg(1, 1), 0, 0, true))!.StatusCode, Is.EqualTo(409));
             Assert.That(Directory.Exists(Path.Combine(project.Path, "그림")), Is.False);
+            Assert.ThrowsAsync<BlackPyException>(() => session.UndoLayoutAsync());
+            Assert.ThrowsAsync<BlackPyException>(() => session.AddDisplayAsync(new DisplayPlacementRequest()));
+            Assert.ThrowsAsync<BlackPyException>(() => session.RemoveActorAsync(request));
             await session.StopAsync();
             Assert.That((await session.PlaceActorAsync(request)).Actors[0].X, Is.EqualTo(30));
             Assert.That((await session.GetStateAsync()).Scene.Active, Is.False);
@@ -232,6 +231,104 @@ namespace BlackThunder.BlackPy.Tests
                 var size = ImageSize.Read(bytes)!.Value;
                 return (size.Width, size.Height);
             }
+        }
+
+        [Test]
+        public void RemovedCharactersKeepTheirFilesAndComeBackWithUndo()
+        {
+            using var project = new ProjectTestDirectory();
+            var layout = new LayoutEditor(project.Path);
+            var picture = Path.Combine(project.Path, "그림", "벌.svg");
+            var aside = Path.Combine(project.Path, "그림", "지운 그림");
+            layout.AddPicture("벌.svg", Svg(10, 10), 30, 40, true);
+            File.WriteAllText(Path.Combine(project.Path, "벌.py"), "# 학생 코드\n");
+            Directory.CreateDirectory(aside);
+            File.WriteAllText(Path.Combine(aside, "벌.svg"), "먼저 지운 그림");
+
+            var bee = new ActorPlacementRequest { Index = 1, Name = "벌" };
+            Assert.That(layout.Remove(bee).Actors.Select(actor => actor.Name), Is.EqualTo(new[] { "고양이" }));
+            Assert.That(File.Exists(picture), Is.False);
+            Assert.That(File.ReadAllText(Path.Combine(aside, "벌.svg")), Is.EqualTo("먼저 지운 그림"));
+            Assert.That(File.ReadAllBytes(Path.Combine(aside, "벌 (2).svg")), Is.EqualTo(Svg(10, 10)));
+            Assert.That(File.ReadAllText(Path.Combine(project.Path, "벌.py")), Is.EqualTo("# 학생 코드\n"));
+            Assert.That(File.ReadAllText(Path.Combine(project.Path, "project.json")), Does.Not.Contain("pictures"));
+
+            var restored = layout.Undo()!.Actors[1];
+            Assert.That((restored.Name, restored.X, restored.Y), Is.EqualTo(("벌", 30.0, 40.0)));
+            Assert.That(File.Exists(picture), Is.True);
+            Assert.That(layout.Redo()!.Actors.Length, Is.EqualTo(1));
+            Assert.That(layout.Redo(), Is.Null);
+
+            // The same name joins the script that stayed behind.
+            layout.AddPicture("벌.png", Svg(20, 10), 0, 0, true);
+            Assert.That(File.ReadAllText(Path.Combine(project.Path, "벌.py")), Is.EqualTo("# 학생 코드\n"));
+        }
+
+        [Test]
+        public void EveryKindOfEditUndoesAndRedoesInOrder()
+        {
+            using var project = new ProjectTestDirectory();
+            var filename = Path.Combine(project.Path, "project.json");
+            var root = JsonNode.Parse(File.ReadAllText(filename))!;
+            root["note"] = "보존";
+            root["actors"]![0]!.AsObject().Remove("active");
+            File.WriteAllText(filename, root.ToJsonString());
+            var layout = new LayoutEditor(project.Path);
+            string State() => string.Join(";", ProjectLoader.ReadDefinition(project.Path).Actors
+                .Select(actor => $"{actor.Name},{actor.X},{actor.Y},{actor.Active}"));
+
+            var states = new[] { State() }.ToList();
+            void Do(Func<ProjectDefinition> edit) { edit(); states.Add(State()); }
+            Do(() => layout.AddPicture("벌.svg", Svg(10, 10), 10, 0, true));
+            Do(() => layout.AddPicture("총알.svg", Svg(10, 10), 0, 0, false));
+            Do(() => layout.Place(new ActorPlacementRequest { Name = "고양이", X = -50, Y = 5, Active = true }));
+            Do(() => layout.Place(new ActorPlacementRequest { Index = 1, Name = "벌", X = 10, Y = 0, Active = false }));
+            Do(() => layout.Remove(new ActorPlacementRequest { Index = 2, Name = "총알" }));
+            // Dropping a character where it was is not a step.
+            layout.Place(new ActorPlacementRequest { Name = "고양이", X = -50, Y = 5, Active = true });
+
+            for (int round = 0; round < 2; round++)
+            {
+                for (int i = states.Count - 2; i >= 0; i--) { layout.Undo(); Assert.That(State(), Is.EqualTo(states[i])); }
+                Assert.That(layout.Undo(), Is.Null);
+                for (int i = 1; i < states.Count; i++) { layout.Redo(); Assert.That(State(), Is.EqualTo(states[i])); }
+            }
+
+            while (layout.Undo() != null) { }
+            var saved = JsonNode.Parse(File.ReadAllText(filename))!;
+            Assert.That(saved["note"]!.GetValue<string>(), Is.EqualTo("보존"));
+            Assert.That(saved["actors"]![0]!.AsObject().ContainsKey("active"), Is.False);
+            layout.Place(new ActorPlacementRequest { Name = "고양이", X = 1, Active = true });
+            Assert.That(layout.Redo(), Is.Null);
+        }
+
+        [Test]
+        public void PreparedCharactersAndOutsideChangesAreNotOverwritten()
+        {
+            using var project = new ProjectTestDirectory();
+            var layout = new LayoutEditor(project.Path);
+            Assert.That(Assert.Throws<BlackPyException>(() =>
+                layout.Remove(new ActorPlacementRequest { Name = "고양이" }))!.Message, Does.Contain("지울 수 없어요"));
+            layout.AddPicture("벌.svg", Svg(10, 10), 0, 0, true);
+            layout.Remove(new ActorPlacementRequest { Index = 1, Name = "벌" });
+            var picture = Path.Combine(project.Path, "그림", "벌.svg");
+
+            File.WriteAllText(picture, "새 그림");
+            Assert.That(Assert.Throws<BlackPyException>(() => layout.Undo())!.StatusCode, Is.EqualTo(409));
+            Assert.That(File.ReadAllText(picture), Is.EqualTo("새 그림"));
+            File.Delete(picture);
+
+            // Another picture of the same name fails only after the move, which is then taken back.
+            AddPicture(project, "벌.png", 10, 10);
+            Assert.Throws<BlackPyException>(() => layout.Undo());
+            Assert.That(File.Exists(picture), Is.False);
+            Assert.That(File.Exists(Path.Combine(project.Path, "그림", "지운 그림", "벌.svg")), Is.True);
+            File.Delete(Path.Combine(project.Path, "그림", "벌.png"));
+            Assert.That(layout.Undo()!.Actors.Length, Is.EqualTo(2));
+
+            File.WriteAllBytes(picture, Svg(30, 10));
+            Assert.Throws<BlackPyException>(() => layout.Undo());
+            Assert.That(File.ReadAllBytes(picture), Is.EqualTo(Svg(30, 10)));
         }
 
         private static byte[] Svg(int width, int height) => Encoding.UTF8.GetBytes(

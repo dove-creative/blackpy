@@ -26,6 +26,7 @@ namespace BlackThunder.BlackPy
         private readonly Dictionary<Guid, BrowserConnection> _browsers = new();
         private readonly Queue<OutputLine> _output = new();
         private readonly SceneController _scene = new();
+        private readonly LayoutEditor _layout;
         private readonly InputController _input = new();
         private readonly SimulationController _simulation = new();
         private readonly List<TaskCompletionSource<StateMessage>> _stopWaiters = new();
@@ -65,6 +66,7 @@ namespace BlackThunder.BlackPy
             TimeSpan? firstBrowserTimeout = null)
         {
             _projectDirectory = projectDirectory;
+            _layout = new LayoutEditor(projectDirectory);
             _python = python;
             _baseUrl = baseUrl;
             _token = token;
@@ -122,30 +124,42 @@ namespace BlackThunder.BlackPy
         public Task<ProjectDefinition> BindDisplayAsync(DisplayBindingRequest request) => DispatchAsync(() =>
         {
             RequireIdle("중지한 뒤 디스플레이의 변수를 연결해 주세요.");
-            var project = ProjectLoader.BindDisplay(_projectDirectory, request);
+            var project = _layout.BindDisplay(request);
             ForgetPreparedProject();
             _scene.SetDisplays(project.Displays);
             return project;
         });
 
-        public Task<ProjectDefinition> PlaceActorAsync(ActorPlacementRequest request) => DispatchAsync(() =>
+        public Task<ProjectDefinition> PlaceActorAsync(ActorPlacementRequest request) =>
+            EditLayoutAsync("중지한 뒤 캐릭터를 옮겨 주세요.", () => _layout.Place(request));
+
+        public Task<ProjectDefinition> RemoveActorAsync(ActorPlacementRequest request) =>
+            EditLayoutAsync("중지한 뒤 캐릭터를 지워 주세요.", () => _layout.Remove(request));
+
+        public Task<ProjectDefinition> AddPictureAsync(string file, byte[] bytes, double x, double y, bool active) =>
+            EditLayoutAsync("중지한 뒤 그림을 넣어 주세요.", () => _layout.AddPicture(file, bytes, x, y, active));
+
+        public Task<ProjectDefinition> AddDisplayAsync(DisplayPlacementRequest request) =>
+            EditLayoutAsync("중지한 뒤 점수판을 만들어 주세요.", () => _layout.AddDisplay(request));
+
+        public Task<ProjectDefinition> PlaceDisplayAsync(DisplayPlacementRequest request) =>
+            EditLayoutAsync("중지한 뒤 점수판을 옮겨 주세요.", () => _layout.PlaceDisplay(request));
+
+        public Task<ProjectDefinition> RemoveDisplayAsync(DisplayPlacementRequest request) =>
+            EditLayoutAsync("중지한 뒤 점수판을 지워 주세요.", () => _layout.RemoveDisplay(request));
+
+        public Task<ProjectDefinition> UndoLayoutAsync() => EditLayoutAsync("중지한 뒤 되돌려 주세요.", _layout.Undo);
+        public Task<ProjectDefinition> RedoLayoutAsync() => EditLayoutAsync("중지한 뒤 다시 해 주세요.", _layout.Redo);
+
+        private Task<ProjectDefinition> EditLayoutAsync(string busy, Func<ProjectDefinition?> edit) => DispatchAsync(() =>
         {
-            RequireIdle("중지한 뒤 캐릭터를 옮겨 주세요.");
-            var project = ProjectLoader.PlaceActor(_projectDirectory, request);
+            RequireIdle(busy);
+            // With nothing to undo or redo, the last scene stays on the stage.
+            if (edit() is not ProjectDefinition project) return ProjectLoader.ReadDefinition(_projectDirectory);
             ForgetPreparedProject();
             _scene.Clear();
             return project;
         });
-
-        public Task<ProjectDefinition> AddPictureAsync(string file, byte[] bytes, double x, double y, bool active) =>
-            DispatchAsync(() =>
-            {
-                RequireIdle("중지한 뒤 그림을 넣어 주세요.");
-                var project = ProjectLoader.AddPicture(_projectDirectory, file, bytes, x, y, active);
-                ForgetPreparedProject();
-                _scene.Clear();
-                return project;
-            });
 
         private void RequireIdle(string message)
         {

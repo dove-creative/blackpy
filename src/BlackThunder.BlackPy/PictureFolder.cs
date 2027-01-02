@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace BlackThunder.BlackPy
@@ -13,6 +14,8 @@ namespace BlackThunder.BlackPy
         // Front
         public const string Name = "그림";
         public const string Prefix = Name + "/";
+        // Subfolders are never read as characters.
+        public const string RemovedName = "지운 그림";
 
         // Internal
         private const string BackgroundName = "배경";
@@ -199,6 +202,63 @@ namespace BlackThunder.BlackPy
                 if (File.Exists(temporary)) File.Delete(temporary);
             }
         }
+
+
+        // Setting aside
+        public static string Digest(string filename)
+        {
+            try { return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(filename))); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                throw Changed(Path.GetFileName(filename));
+            }
+        }
+
+        /// <summary>Moves a picture out of the characters without replacing one set aside earlier.</summary>
+        /// <returns>The file name inside the folder of removed pictures.</returns>
+        public static string SetAside(string directory, string file, string digest)
+        {
+            var source = Path.Combine(directory, Name, file);
+            if (Digest(source) != digest) throw Changed(file);
+
+            return Move(file, () =>
+            {
+                var folder = Path.Combine(directory, Name, RemovedName);
+                Directory.CreateDirectory(folder);
+                var removed = file;
+                for (int number = 2; File.Exists(Path.Combine(folder, removed)); number++)
+                    removed = $"{Path.GetFileNameWithoutExtension(file)} ({number}){Path.GetExtension(file)}";
+                File.Move(source, Path.Combine(folder, removed), false);
+                return removed;
+            });
+        }
+
+        public static void Restore(string directory, string removed, string file, string digest)
+        {
+            var source = Path.Combine(directory, Name, RemovedName, removed);
+            var destination = Path.Combine(directory, Name, file);
+            if (File.Exists(destination) || Digest(source) != digest) throw Changed(file);
+            Move(file, () => { File.Move(source, destination, false); return file; });
+        }
+
+        /// <summary>Returns a restored picture to the exact place it came from.</summary>
+        public static void PutBack(string directory, string file, string removed) => Move(file, () =>
+        {
+            File.Move(Path.Combine(directory, Name, file), Path.Combine(directory, Name, RemovedName, removed), false);
+            return removed;
+        });
+
+        private static string Move(string file, Func<string> move)
+        {
+            try { return move(); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                throw Invalid("그림 파일을 옮기지 못했습니다. 다른 프로그램에서 열려 있는지 확인해 주세요: " + file);
+            }
+        }
+
+        private static BlackPyException Changed(string file) =>
+            new(409, $"그 사이 그림 폴더의 '{file}' 파일이 바뀌어서 할 수 없어요. 폴더를 확인해 주세요.");
 
         private static BlackPyException Unreadable(string file) =>
             Invalid("그림 파일을 읽지 못했습니다. 다른 그림으로 바꿔 주세요: " + file);

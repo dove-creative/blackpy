@@ -14,6 +14,7 @@
     <script src="input.js" defer></script>
     <script src="text-input.js" defer></script>
     <script src="layout.js" defer></script>
+    <script src="cards.js" defer></script>
     <script src="palette.js" defer></script>
     <script src="app.js" defer></script>
 </head>
@@ -47,23 +48,39 @@
                     <div class="stage-surface">
                         <canvas id="stage" width="800" height="600" role="application" tabindex="0"
                                 aria-label="캐릭터를 움직이는 무대. 가운데가 원점이고 오른쪽과 위쪽이 양수입니다."
-                                aria-describedby="input-hint scene-message position-report">
+                                aria-describedby="input-hint scene-message">
                             Python 출력과 경고, 오류는 무대 아래 콘솔에서 확인해요.
                         </canvas>
                     </div>
                     <section id="picture-tray" class="picture-tray" aria-labelledby="tray-title">
                         <div class="tray-heading">
-                            <h3 id="tray-title">숨겨 둔 캐릭터</h3>
+                            <h3 id="tray-title">재료</h3>
                             <button id="layout-button" class="layout-button" type="button" hidden>처음 배치 보기</button>
                         </div>
-                        <div id="tray-items" class="tray-items"></div>
-                        <p id="tray-empty" class="tray-empty">
-                            그림 파일을 무대나 여기에 끌어 놓아요. 여기에 두면 시작할 때 안 보여요.
-                        </p>
+                        <div class="tray-content">
+                            <div class="tray-samples">
+                                <button id="display-sample" class="tray-item tray-sample" type="button"
+                                        aria-label="점수판 견본. 누르면 무대 가운데에 새 점수판을 만들어요."
+                                        title="무대로 끌어 놓으면 점수판이 생겨요.">
+                                    <canvas id="display-sample-picture" width="140" height="70"></canvas>
+                                    <span>점수판</span>
+                                </button>
+                            </div>
+                            <div class="tray-characters">
+                                <div id="tray-items" class="tray-items"></div>
+                                <p id="tray-empty" class="tray-empty">
+                                    그림 파일을 무대나 여기에 끌어 놓아요. 여기에 두면 시작할 때 안 보여요.
+                                </p>
+                            </div>
+                        </div>
                     </section>
-                    <p id="input-hint" class="input-hint">시작하면 바로 키보드로 놀 수 있어요.</p>
-                    <p id="scene-message" class="scene-message" role="status" aria-live="polite" hidden></p>
-                    <div id="position-report" class="position-report" hidden></div>
+                    <div class="stage-note">
+                        <p id="input-hint" class="input-hint"></p>
+                        <p id="scene-message" class="scene-message" role="status" aria-live="polite" hidden></p>
+                    </div>
+                    <section id="instance-area" class="instance-area" aria-label="무대의 객체" hidden>
+                        <div id="instance-cards" class="instance-cards"></div>
+                    </section>
                 </section>
                 <section class="panel output-panel" aria-labelledby="output-title">
                     <div class="panel-heading"><h2 id="output-title">콘솔</h2><span class="output-icon">&gt;_</span></div>

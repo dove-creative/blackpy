@@ -9,6 +9,7 @@ namespace BlackThunder.BlackPy
     {
         // Originals and clones together. The Python runtime keeps the same number.
         public const int MaximumActors = 256;
+        public const int MaximumDisplays = 64;
     }
 
     public class BlackPyException : Exception
