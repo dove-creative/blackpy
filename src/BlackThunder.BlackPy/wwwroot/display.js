@@ -35,7 +35,17 @@
         context.restore();
     }
 
-    const api = Object.freeze({ hit, draw });
+    // Draws one scoreboard alone, filling the width of a canvas.
+    function drawThumbnail(canvas, display) {
+        const context = canvas.getContext("2d");
+        const scale = canvas.width / (width + 8);
+        context.setTransform(1, 0, 0, 1, 0, 0);
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.setTransform(scale, 0, 0, scale, canvas.width / 2 - 400 * scale, canvas.height / 2 - 300 * scale);
+        draw(context, { ...display, x: 0, y: 0, scale: 1 });
+    }
+
+    const api = Object.freeze({ width, height, hit, draw, drawThumbnail });
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     else window.BlackPyDisplay = api;
 })();

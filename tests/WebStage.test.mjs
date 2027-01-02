@@ -59,7 +59,7 @@ function browser({ clipboardError, definition = project, displayError = false, p
                 setPointerCapture(id) { captured.add(id); },
                 hasPointerCapture(id) { return captured.has(id); },
                 releasePointerCapture(id) { captured.delete(id); this.emit("lostpointercapture"); },
-                getContext: () => ({}),
+                getContext: () => new Proxy({}, { get: () => () => {} }),
                 getBoundingClientRect: () => ({ left: 10, top: 20, width: 402, height: 302 }),
             },);
             elements.set(id, node);
@@ -155,7 +155,10 @@ test("idle display opens the console, saves a name, and closes on run or cancel"
     const app = browser({ definition: { ...project, displays: [{ name: "점수판", variable: "", y: 200 }] } });
     app.state(null, "ready");
     await setImmediate();
-    const click = () => app.element("stage").emit("pointerdown", { button: 0, clientX: 211, clientY: 71 });
+    const click = () => {
+        app.element("stage").emit("pointerdown", { button: 0, pointerId: 1, clientX: 211, clientY: 71 });
+        app.window.emit("pointerup", { button: 0, pointerId: 1, clientX: 211, clientY: 71 });
+    };
     click();
     const form = app.element("display-input-form");
     const answer = app.element("display-input-answer");
@@ -186,7 +189,8 @@ test("a rejected display name stays in the console for correction", async () => 
         displayError: true });
     app.state(null, "ready");
     await setImmediate();
-    app.element("stage").emit("pointerdown", { button: 0, clientX: 211, clientY: 71 });
+    app.element("stage").emit("pointerdown", { button: 0, pointerId: 1, clientX: 211, clientY: 71 });
+    app.window.emit("pointerup", { button: 0, pointerId: 1, clientX: 211, clientY: 71 });
     app.element("display-input-answer").value = "점수 + 1";
     app.element("display-input-form").emit("submit");
     await setImmediate();
@@ -711,4 +715,54 @@ test("Delete removes the chosen character and history keys follow in order", asy
     assert.equal(key("KeyZ", { ctrlKey: true }), false);
     await settle();
     assert.equal(edits().length, 4);
+});
+
+test("the sample makes scoreboards that move, open on a press, and leave with Delete", async () => {
+    const definition = { ...structuredClone(pictures), displays: [{ name: "점수판", variable: "점수", x: 200, y: 200 }] };
+    const app = arranging({ definition });
+    app.state(null, "ready");
+    await setImmediate();
+    const edits = () => app.requests.filter(request => request.url.startsWith("/api/layout"))
+        .map(request => [request.url, request.body]);
+    const settle = async () => { for (let i = 0; i < 20; i++) await setImmediate(); };
+    const form = app.element("display-input-form"), stage = app.element("stage");
+
+    app.element("display-sample").emit("pointerdown", { ...pointer(0, 0), clientY: 350 });
+    app.window.emit("pointerup", { ...pointer(20, 0), clientY: 350 });
+    await settle();
+    assert.equal(edits().length, 0);
+    app.element("display-sample").emit("pointerdown", { ...pointer(0, 0), clientY: 350 });
+    app.window.emit("pointerup", pointer(-100, 150));
+    await settle();
+    assert.deepEqual(edits().pop(), ["/api/layout/display", { x: -100, y: 150 }]);
+    assert.equal(form.hidden, false);
+    app.element("display-sample").emit("click", { detail: 0 });
+    await settle();
+    assert.deepEqual(edits().pop(), ["/api/layout/display", { x: 0, y: 0 }]);
+
+    app.element("display-input-answer").emit("keydown", { key: "Escape" });
+    assert.equal(form.hidden, true);
+    assert.equal(app.document.activeElement, stage);
+    stage.emit("pointerdown", pointer(210, 200));
+    app.window.emit("pointerup", pointer(110, 100));
+    await settle();
+    assert.deepEqual(edits().pop(), ["/api/layout/display/place", { name: "점수판", x: 100, y: 100 }]);
+    assert.equal(form.hidden, true);
+
+    stage.emit("pointerdown", pointer(200, 200));
+    assert.equal(form.hidden, true);
+    app.window.emit("pointerup", pointer(200, 200));
+    assert.equal(form.hidden, false);
+    app.element("display-input-cancel").emit("click");
+    app.window.emit("keydown", { code: "Delete", target: {} });
+    await settle();
+    assert.deepEqual(edits().pop(), ["/api/layout/display/remove", { name: "점수판" }]);
+
+    const before = edits().length;
+    app.state("one", "running", { active: true, sprites: [] });
+    app.element("display-sample").emit("click", { detail: 0 });
+    app.element("display-sample").emit("pointerdown", { ...pointer(0, 0), clientY: 350 });
+    app.window.emit("pointerup", pointer(0, 0));
+    await settle();
+    assert.equal(edits().length, before);
 });

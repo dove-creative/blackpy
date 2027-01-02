@@ -98,6 +98,13 @@ namespace BlackThunder.BlackPy
         public bool Active { get; set; } = true;
     }
 
+    public class DisplayPlacementRequest
+    {
+        public string Name { get; set; } = "";
+        public double X { get; set; }
+        public double Y { get; set; }
+    }
+
     public class ImageResource
     {
         public byte[] Bytes { get; }
@@ -177,19 +184,6 @@ namespace BlackThunder.BlackPy
             ValidateImages(directory, project!);
             PictureFolder.CreateScripts(directory, added);
             return project!;
-        }
-
-        public static ProjectDefinition BindDisplay(string directory, DisplayBindingRequest request)
-        {
-            var variable = request.Variable?.Trim();
-            ValidateVariable(variable);
-
-            return SaveDefinition(directory, "디스플레이 설정", (root, project) =>
-            {
-                var index = Array.FindIndex(project.Displays, display => display.Name == request.Name);
-                if (index < 0) throw new BlackPyException(404, "디스플레이를 찾지 못했습니다.");
-                root["displays"]![index]!["variable"] = variable;
-            });
         }
 
         /// <summary>Reads project.json alone, without the characters of the picture folder.</summary>
@@ -378,7 +372,7 @@ namespace BlackThunder.BlackPy
                     throw Invalid("속도 배율에는 0보다 큰 유한한 숫자를 넣어 주세요.");
             }
 
-            if (project.Displays == null || project.Displays.Length > 64)
+            if (project.Displays == null || project.Displays.Length > StageLimits.MaximumDisplays)
                 throw Invalid("디스플레이는 최대 64개까지 넣을 수 있습니다.");
 
             foreach (var display in project.Displays)
@@ -400,7 +394,7 @@ namespace BlackThunder.BlackPy
             ValidateNumber(display.Scale, 0.1, 5, "크기");
         }
 
-        private static void ValidateVariable(string? variable)
+        internal static void ValidateVariable(string? variable)
         {
             if (variable == "") return;
             if (variable == null || variable.Length > 80 || _keywords.Contains(variable)

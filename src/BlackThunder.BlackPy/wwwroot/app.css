@@ -137,6 +137,9 @@ h2 { font-size: 20px; }
     font-size: 13px;
     font-weight: 700;
 }
+.tray-content { display: flex; align-items: stretch; }
+.tray-samples { flex: none; margin-right: 12px; padding-right: 12px; border-right: 1px solid #cfdccf; }
+.tray-characters { flex: 1; min-width: 0; align-self: center; }
 .tray-items { display: flex; flex-wrap: wrap; gap: 8px; max-height: 190px; overflow-y: auto; }
 .tray-item {
     display: grid;
@@ -152,6 +155,8 @@ h2 { font-size: 20px; }
     touch-action: none;
 }
 .tray-item canvas { width: 48px; height: 48px; pointer-events: none; }
+.tray-item.tray-sample { width: 90px; }
+.tray-item.tray-sample canvas { width: 76px; height: 38px; margin: 5px 0; }
 .tray-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .is-disabled .tray-item { cursor: default; }
 .tray-empty { font-size: 13px; color: #718071; }
@@ -164,6 +169,7 @@ h2 { font-size: 20px; }
     opacity: 0.8;
     pointer-events: none;
 }
+.drag-ghost.is-display { width: 110px; height: 55px; }
 /* The hint and the message of the background share one fixed place, so nothing below them moves. */
 .stage-note { display: grid; height: 66px; margin: 8px 14px; }
 .stage-note > * { grid-area: 1 / 1; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Nodes;
 
 namespace BlackThunder.BlackPy
@@ -18,6 +19,8 @@ namespace BlackThunder.BlackPy
             public bool AddsPicture { get; set; }
             public string Digest { get; set; } = "";
             public string? Removed { get; set; }
+            // A change of the scoreboards keeps the whole list, with its order and unknown settings.
+            public bool ChangesDisplays { get; set; }
         }
 
         // A character registered in project.json keeps its list position; the others belong to their picture name.
@@ -25,6 +28,8 @@ namespace BlackThunder.BlackPy
 
         // Internal
         private const int MaximumEdits = 200;
+        private const string DisplayName = "점수판";
+        private const double DisplayScale = 0.8;
         private static readonly string[] _placementKeys = { "x", "y", "active" };
         private readonly string _directory;
         private readonly List<Edit> _undo = new();
@@ -98,6 +103,64 @@ namespace BlackThunder.BlackPy
         }
 
 
+        // Scoreboards
+        /// <summary>Adds an unbound scoreboard behind the existing ones.</summary>
+        public ProjectDefinition AddDisplay(DisplayPlacementRequest request) => EditDisplays((root, project) =>
+        {
+            if (project.Displays.Length >= StageLimits.MaximumDisplays)
+                throw new BlackPyException(409,
+                    $"점수판은 {StageLimits.MaximumDisplays}개까지 만들 수 있어요. 안 쓰는 점수판을 지운 뒤 다시 해 주세요.");
+
+            var taken = project.Actors.Select(actor => actor.Name)
+                .Concat(project.Displays.Select(display => display.Name)).ToHashSet(StringComparer.Ordinal);
+            var name = DisplayName;
+            for (int number = 2; taken.Contains(name); number++) name = $"{DisplayName} {number}";
+
+            if (root["displays"] is not JsonArray displays) root["displays"] = displays = new JsonArray();
+            displays.Add(new JsonObject
+            {
+                ["name"] = name, ["variable"] = "", ["x"] = request.X, ["y"] = request.Y, ["scale"] = DisplayScale,
+            });
+        });
+
+        public ProjectDefinition PlaceDisplay(DisplayPlacementRequest request) => EditDisplays((root, project) =>
+        {
+            var display = root["displays"]![FindDisplay(project, request.Name)]!;
+            display["x"] = request.X;
+            display["y"] = request.Y;
+        });
+
+        public ProjectDefinition BindDisplay(DisplayBindingRequest request)
+        {
+            var variable = request.Variable?.Trim();
+            ProjectLoader.ValidateVariable(variable);
+            return EditDisplays((root, project) =>
+                root["displays"]![FindDisplay(project, request.Name)]!["variable"] = variable);
+        }
+
+        public ProjectDefinition RemoveDisplay(DisplayPlacementRequest request) => EditDisplays((root, project) =>
+            root["displays"]!.AsArray().RemoveAt(FindDisplay(project, request.Name)));
+
+        private ProjectDefinition EditDisplays(Action<JsonNode, ProjectDefinition> change)
+        {
+            var edit = new Edit { ChangesDisplays = true };
+            var project = ProjectLoader.SaveDefinition(_directory, "점수판 설정", (root, current) =>
+            {
+                edit.Before = root["displays"]?.DeepClone();
+                change(root, current);
+                edit.After = root["displays"]?.DeepClone();
+            });
+            if (Text(edit.Before) != Text(edit.After)) Remember(edit);
+            return project;
+        }
+
+        private static int FindDisplay(ProjectDefinition project, string name)
+        {
+            var index = Array.FindIndex(project.Displays, display => display.Name == name);
+            return index >= 0 ? index : throw new BlackPyException(404, "점수판을 찾지 못했습니다.");
+        }
+
+
         // History
         /// <returns>The changed project, or null when there is nothing to undo.</returns>
         public ProjectDefinition? Undo() => Step(_undo, _redo, forward: false);
@@ -110,7 +173,7 @@ namespace BlackThunder.BlackPy
             if (from.Count == 0) return null;
             var edit = from[^1];
 
-            var project = Apply(edit, forward, root =>
+            var project = edit.ChangesDisplays ? ApplyDisplays(edit, forward) : Apply(edit, forward, root =>
             {
                 if (edit.Target == null) return;
                 if (Text(Read(root, edit.Target)) != Text(forward ? edit.Before : edit.After)) throw Changed();
@@ -127,6 +190,15 @@ namespace BlackThunder.BlackPy
             _undo.Add(edit);
             if (_undo.Count > MaximumEdits) _undo.RemoveAt(0);
         }
+
+        private ProjectDefinition ApplyDisplays(Edit edit, bool forward) =>
+            ProjectLoader.SaveDefinition(_directory, "점수판 설정", (root, _) =>
+            {
+                if (Text(root["displays"]) != Text(forward ? edit.Before : edit.After)) throw Changed();
+                var displays = forward ? edit.After : edit.Before;
+                if (displays != null) root["displays"] = displays.DeepClone();
+                else root.AsObject().Remove("displays");
+            });
 
         // The picture moves first so the saved definition is checked against the folder it describes.
         private ProjectDefinition Apply(Edit edit, bool forward, Action<JsonNode> check)

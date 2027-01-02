@@ -57,6 +57,18 @@ test("dropped pictures are placed, shot down from the tray, and remembered after
     assert.equal((await host.request("/api/layout/undo", {})).body.actors[1].x, 0);
     assert.equal((await host.request("/api/layout/redo", {})).body.actors[1].x, 200);
 
+    const boards = response => response.body.displays.map(({ name, variable, x, y }) => [name, variable, x, y]);
+    const original = ["점수판", "점수", -290, 250];
+    const added = await host.request("/api/layout/display", { x: 10, y: 20 });
+    assert.deepEqual(boards(added), [original, ["점수판 2", "", 10, 20]]);
+    await host.request("/api/display", { name: "점수판 2", variable: "시간" });
+    await host.request("/api/layout/display/place", { name: "점수판 2", x: 30, y: 40 });
+    assert.deepEqual(boards(await host.request("/api/layout/display/remove", { name: "점수판" })),
+        [["점수판 2", "시간", 30, 40]]);
+    assert.deepEqual(boards(await host.request("/api/layout/undo", {})), [original, ["점수판 2", "시간", 30, 40]]);
+    for (let i = 0; i < 3; i++) await host.request("/api/layout/undo", {});
+    assert.deepEqual(boards(await host.request("/api/project")), [original]);
+
     await writeFile(path.join(host.workspace, "비행기.py"), [
         "def 키_누름(키):", "    if 키 == 'z':", "        총알 = 객체_가져오기('총알').복제하기()",
         "        총알.위치_정하기(위치_가져오기())", "        총알.날아가기()",
@@ -74,6 +86,7 @@ test("dropped pictures are placed, shot down from the tray, and remembered after
     assert.equal((await host.request("/api/layout",
         { index: 0, name: "대장", x: 0, y: 0, active: true })).status, 409);
     assert.equal((await host.request("/api/layout/undo", {})).status, 409);
+    assert.equal((await host.request("/api/layout/display", { x: 0, y: 0 })).status, 409);
     await host.input("keydown", { key: "z" });
     await host.input("keyup", { key: "z" });
     await host.wait(() => bees().length === 0 && host.state.scene.displays[0].text === "1", "bee shot down");

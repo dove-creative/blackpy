@@ -54,13 +54,25 @@
                     </div>
                     <section id="picture-tray" class="picture-tray" aria-labelledby="tray-title">
                         <div class="tray-heading">
-                            <h3 id="tray-title">숨겨 둔 캐릭터</h3>
+                            <h3 id="tray-title">재료</h3>
                             <button id="layout-button" class="layout-button" type="button" hidden>처음 배치 보기</button>
                         </div>
-                        <div id="tray-items" class="tray-items"></div>
-                        <p id="tray-empty" class="tray-empty">
-                            그림 파일을 무대나 여기에 끌어 놓아요. 여기에 두면 시작할 때 안 보여요.
-                        </p>
+                        <div class="tray-content">
+                            <div class="tray-samples">
+                                <button id="display-sample" class="tray-item tray-sample" type="button"
+                                        aria-label="점수판 견본. 누르면 무대 가운데에 새 점수판을 만들어요."
+                                        title="무대로 끌어 놓으면 점수판이 생겨요.">
+                                    <canvas id="display-sample-picture" width="140" height="70"></canvas>
+                                    <span>점수판</span>
+                                </button>
+                            </div>
+                            <div class="tray-characters">
+                                <div id="tray-items" class="tray-items"></div>
+                                <p id="tray-empty" class="tray-empty">
+                                    그림 파일을 무대나 여기에 끌어 놓아요. 여기에 두면 시작할 때 안 보여요.
+                                </p>
+                            </div>
+                        </div>
                     </section>
                     <div class="stage-note">
                         <p id="input-hint" class="input-hint">시작하면 바로 키보드로 놀 수 있어요.</p>

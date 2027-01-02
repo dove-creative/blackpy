@@ -185,6 +185,15 @@ namespace BlackThunder.BlackPy
                 if (request == null) throw new BlackPyException(400, "지울 캐릭터가 필요합니다.");
                 await context.Response.WriteAsJsonAsync(await session!.RemoveActorAsync(request));
             });
+            app.MapPost("/api/layout/display", async context =>
+                await context.Response.WriteAsJsonAsync(
+                    await session!.AddDisplayAsync(await ReadDisplayPlacementAsync(context))));
+            app.MapPost("/api/layout/display/place", async context =>
+                await context.Response.WriteAsJsonAsync(
+                    await session!.PlaceDisplayAsync(await ReadDisplayPlacementAsync(context))));
+            app.MapPost("/api/layout/display/remove", async context =>
+                await context.Response.WriteAsJsonAsync(
+                    await session!.RemoveDisplayAsync(await ReadDisplayPlacementAsync(context))));
             app.MapPost("/api/layout/undo", async context =>
                 await context.Response.WriteAsJsonAsync(await session!.UndoLayoutAsync()));
             app.MapPost("/api/layout/redo", async context =>
@@ -294,6 +303,10 @@ namespace BlackThunder.BlackPy
                 double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
                     ? value : throw new BlackPyException(400, "색 판정 그림의 영역이 올바르지 않습니다.");
         }
+
+        private static async Task<DisplayPlacementRequest> ReadDisplayPlacementAsync(HttpContext context) =>
+            await context.Request.ReadFromJsonAsync<DisplayPlacementRequest>(StateMessage.JsonOptions)
+                ?? throw new BlackPyException(400, "점수판과 위치가 필요합니다.");
 
         private static async Task<byte[]> ReadPictureAsync(HttpContext context)
         {

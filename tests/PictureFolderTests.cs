@@ -182,6 +182,7 @@ namespace BlackThunder.BlackPy.Tests
                 session.AddPictureAsync("벌.svg", Svg(1, 1), 0, 0, true))!.StatusCode, Is.EqualTo(409));
             Assert.That(Directory.Exists(Path.Combine(project.Path, "그림")), Is.False);
             Assert.ThrowsAsync<BlackPyException>(() => session.UndoLayoutAsync());
+            Assert.ThrowsAsync<BlackPyException>(() => session.AddDisplayAsync(new DisplayPlacementRequest()));
             Assert.ThrowsAsync<BlackPyException>(() => session.RemoveActorAsync(request));
             await session.StopAsync();
             Assert.That((await session.PlaceActorAsync(request)).Actors[0].X, Is.EqualTo(30));
