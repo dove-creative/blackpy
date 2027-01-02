@@ -192,59 +192,8 @@ namespace BlackThunder.BlackPy
             });
         }
 
-        /// <summary>Saves where a character starts and whether it waits outside the stage.</summary>
-        public static ProjectDefinition PlaceActor(string directory, ActorPlacementRequest request) =>
-            SaveDefinition(directory, "캐릭터의 처음 위치 설정", (root, project) => Place(root, project, request));
-
-        /// <summary>Adds a picture to the folder and places the character it makes.</summary>
-        public static ProjectDefinition AddPicture(
-            string directory, string file, byte[] bytes, double x, double y, bool active)
-        {
-            var saved = PictureFolder.Save(directory, ReadConfigured(directory), file, bytes);
-
-            try
-            {
-                var project = ReadDefinition(directory);
-                var name = PictureFolder.ActorName(saved);
-                var index = Array.FindIndex(project.Actors, actor => actor.Name == name);
-                // The background picture fills the stage and has no position.
-                if (index < 0) return project;
-                return PlaceActor(directory, new ActorPlacementRequest
-                {
-                    Index = index, Name = name, X = x, Y = y, Active = active,
-                });
-            }
-            catch
-            {
-                // Only the file created above is withdrawn; a picture the project rejects must not block it.
-                File.Delete(saved);
-                throw;
-            }
-        }
-
-        private static void Place(JsonNode root, ProjectDefinition project, ActorPlacementRequest request)
-        {
-            if (request.Index < 0 || request.Index >= project.Actors.Length
-                || project.Actors[request.Index].Name != request.Name)
-                throw new BlackPyException(409, "캐릭터 목록이 바뀌었습니다. 새로고침한 뒤 다시 옮겨 주세요.");
-
-            var registered = root["actors"] as JsonArray;
-            JsonNode target;
-
-            if (request.Index < (registered?.Count ?? 0)) target = registered![request.Index]!;
-            else
-            {
-                if (root["pictures"] is not JsonObject pictures) root["pictures"] = pictures = new JsonObject();
-                if (pictures[request.Name] is not JsonObject placement) pictures[request.Name] = placement = new JsonObject();
-                target = placement;
-            }
-
-            target["x"] = request.X;
-            target["y"] = request.Y;
-            target["active"] = request.Active;
-        }
-
-        private static ProjectDefinition ReadConfigured(string directory)
+        /// <summary>Reads project.json alone, without the characters of the picture folder.</summary>
+        internal static ProjectDefinition ReadConfigured(string directory)
         {
             try
             {
@@ -259,7 +208,7 @@ namespace BlackThunder.BlackPy
         }
 
         // Changes only the given values so settings this version does not know survive.
-        private static ProjectDefinition SaveDefinition(
+        internal static ProjectDefinition SaveDefinition(
             string directory, string subject, Action<JsonNode, ProjectDefinition> change)
         {
             var filename = DefinitionPath(directory);

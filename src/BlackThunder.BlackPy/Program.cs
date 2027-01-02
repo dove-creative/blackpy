@@ -179,6 +179,16 @@ namespace BlackThunder.BlackPy
                 if (request == null) throw new BlackPyException(400, "옮길 캐릭터와 위치가 필요합니다.");
                 await context.Response.WriteAsJsonAsync(await session!.PlaceActorAsync(request));
             });
+            app.MapPost("/api/layout/remove", async context =>
+            {
+                var request = await context.Request.ReadFromJsonAsync<ActorPlacementRequest>(StateMessage.JsonOptions);
+                if (request == null) throw new BlackPyException(400, "지울 캐릭터가 필요합니다.");
+                await context.Response.WriteAsJsonAsync(await session!.RemoveActorAsync(request));
+            });
+            app.MapPost("/api/layout/undo", async context =>
+                await context.Response.WriteAsJsonAsync(await session!.UndoLayoutAsync()));
+            app.MapPost("/api/layout/redo", async context =>
+                await context.Response.WriteAsJsonAsync(await session!.RedoLayoutAsync()));
             app.MapPost("/api/pictures", async context =>
             {
                 var query = context.Request.Query;

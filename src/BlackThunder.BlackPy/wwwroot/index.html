@@ -14,6 +14,7 @@
     <script src="input.js" defer></script>
     <script src="text-input.js" defer></script>
     <script src="layout.js" defer></script>
+    <script src="cards.js" defer></script>
     <script src="palette.js" defer></script>
     <script src="app.js" defer></script>
 </head>
@@ -47,7 +48,7 @@
                     <div class="stage-surface">
                         <canvas id="stage" width="800" height="600" role="application" tabindex="0"
                                 aria-label="캐릭터를 움직이는 무대. 가운데가 원점이고 오른쪽과 위쪽이 양수입니다."
-                                aria-describedby="input-hint scene-message position-report">
+                                aria-describedby="input-hint scene-message">
                             Python 출력과 경고, 오류는 무대 아래 콘솔에서 확인해요.
                         </canvas>
                     </div>
@@ -61,9 +62,14 @@
                             그림 파일을 무대나 여기에 끌어 놓아요. 여기에 두면 시작할 때 안 보여요.
                         </p>
                     </section>
-                    <p id="input-hint" class="input-hint">시작하면 바로 키보드로 놀 수 있어요.</p>
-                    <p id="scene-message" class="scene-message" role="status" aria-live="polite" hidden></p>
-                    <div id="position-report" class="position-report" hidden></div>
+                    <div class="stage-note">
+                        <p id="input-hint" class="input-hint">시작하면 바로 키보드로 놀 수 있어요.</p>
+                        <p id="scene-message" class="scene-message" role="status" aria-live="polite" hidden></p>
+                    </div>
+                    <section class="instance-area" aria-label="무대의 객체">
+                        <div id="instance-cards" class="instance-cards"></div>
+                        <p id="instance-empty" class="instance-empty">무대에 놓은 캐릭터가 여기에 하나씩 나와요.</p>
+                    </section>
                 </section>
                 <section class="panel output-panel" aria-labelledby="output-title">
                     <div class="panel-heading"><h2 id="output-title">콘솔</h2><span class="output-icon">&gt;_</span></div>

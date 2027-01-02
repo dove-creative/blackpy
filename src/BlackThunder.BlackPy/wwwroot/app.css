@@ -18,7 +18,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-vi
     outline: 3px solid #2267cb;
     outline-offset: 3px;
 }
-code, .position-report, .output-icon { font-family: Consolas, "D2Coding", monospace; }
+code, .instance-place, .output-icon { font-family: Consolas, "D2Coding", monospace; }
 [hidden] { display: none !important; }
 h1, h2, h3, p { margin: 0; }
 button:disabled { cursor: default; opacity: 0.45; }
@@ -31,7 +31,7 @@ button:disabled { cursor: default; opacity: 0.45; }
     pointer-events: none;
 }
 .playground.is-loading .page-header { position: relative; z-index: 21; }
-.page-header, .heading-group, .controls, .panel-heading, .position-report, .palette-heading {
+.page-header, .heading-group, .controls, .panel-heading, .palette-heading {
     display: flex;
     align-items: center;
 }
@@ -164,8 +164,11 @@ h2 { font-size: 20px; }
     opacity: 0.8;
     pointer-events: none;
 }
-.input-hint { margin: 11px 18px 14px; font-size: 14px; color: #5c7466; }
-.scene-message { margin: 0 18px 14px; padding: 10px 14px; border-radius: 10px; background: #fff6dc; }
+/* The hint and the message of the background share one fixed place, so nothing below them moves. */
+.stage-note { display: grid; height: 66px; margin: 8px 14px; }
+.stage-note > * { grid-area: 1 / 1; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; }
+.input-hint { align-self: center; max-height: 100%; padding: 0 4px; font-size: 14px; color: #5c7466; }
+.scene-message { padding: 8px 14px; border-radius: 10px; background: #fff6dc; }
 .text-input-form {
     display: flex;
     align-items: baseline;
@@ -190,8 +193,49 @@ h2 { font-size: 20px; }
 .console-submit:not(:disabled):hover { background: #f0f5ed; }
 .text-input-status { flex-basis: 100%; color: #975f4b; overflow-wrap: anywhere; }
 .text-input-status:not(:empty) { margin-top: 4px; }
-.position-report { padding: 0 18px 15px; gap: 6px 20px; flex-wrap: wrap; font-size: 14px; color: #617568; }
-.position-report span { overflow-wrap: anywhere; }
+.instance-area {
+    position: relative;
+    height: 212px;
+    margin: 0 14px 14px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #fafbf7;
+    contain: strict;
+}
+.instance-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 7px; padding: 8px; }
+.instance-card {
+    display: grid;
+    grid-template: "picture name state" auto "picture place place" auto / 38px minmax(0, 1fr) auto;
+    align-content: center;
+    align-items: center;
+    gap: 1px 8px;
+    height: 58px;
+    padding: 5px 8px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    color: #354d3d;
+    background: #fff;
+    text-align: left;
+    contain: strict;
+}
+.instance-card:hover { background: #f0f7e9; }
+.instance-card[aria-pressed="true"], .tray-item[aria-pressed="true"] {
+    border-color: #2267cb;
+    box-shadow: inset 0 0 0 1px #2267cb;
+    background: #eef5fd;
+}
+.instance-picture { grid-area: picture; width: 38px; height: 38px; }
+.instance-text { display: contents; line-height: 1.4; }
+.instance-name, .instance-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.instance-name { grid-area: name; font-size: 13px; }
+.instance-place { grid-area: place; font-size: 11px; color: #617568; }
+.instance-state { grid-area: state; padding: 0 6px; border-radius: 9px; font-size: 11px; color: #28735f; background: #e6f2ea; }
+.instance-card[data-state="hidden"] .instance-state { color: #8a6417; background: #fff2d3; }
+.instance-card[data-state="inactive"] .instance-state { color: #66776e; background: #e9ece8; }
+.instance-card:not([data-state="visible"]) .instance-picture { opacity: 0.45; }
+.instance-empty { padding: 14px 16px; font-size: 13px; color: #718071; }
 .output-panel .panel-heading { padding-bottom: 9px; }
 .output-icon { color: #9bad9f; }
 .console-area { min-height: 100px; height: 134px; overflow: auto; margin: 0 18px 15px; font-size: 15px; }

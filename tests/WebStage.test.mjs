@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { setImmediate } from "node:timers/promises";
+import { setImmediate, setTimeout as pause } from "node:timers/promises";
 import { test } from "node:test";
 import vm from "node:vm";
 
 const root = new URL("../src/BlackThunder.BlackPy/wwwroot/", import.meta.url);
-const scripts = await Promise.all(["input.js", "text-input.js", "display.js", "layout.js", "palette.js", "app.js"]
+const scripts = await Promise.all(["input.js", "text-input.js", "display.js", "layout.js", "cards.js", "palette.js", "app.js"]
     .map(name => readFile(new URL(name, root), "utf8")),);
 const project = {
     background: { file: "배경.py", kind: "plain" },
@@ -47,7 +47,13 @@ function browser({ clipboardError, definition = project, displayError = false, p
                 setAttribute(name, value) { this[name] = value; },
                 replaceChildren(...children) { this.children = children; },
                 appendChild(child) { this.children.push(child); },
-                append(...children) { this.children.push(...children); },
+                append(...children) { for (const child of children) this.insertBefore(child, null); },
+                insertBefore(child, next) {
+                    child.remove?.();
+                    child.parent = this;
+                    this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, child);
+                },
+                remove() { if (this.parent) this.parent.children = this.parent.children.filter(node => node !== this); },
                 focus() { document.activeElement = this; this.emit("focus"); },
                 select() {},
                 setPointerCapture(id) { captured.add(id); },
@@ -81,7 +87,7 @@ function browser({ clipboardError, definition = project, displayError = false, p
         close() { closeRequests += 1; },
         location: { hash: "#token=abc", protocol: "http:", host: "127.0.0.1:1234" },
         requestAnimationFrame() {}, devicePixelRatio: 2, setTimeout,
-        BlackPySceneRenderer: { drawThumbnail() {} },
+        BlackPySceneRenderer: { drawThumbnail() {}, drawSelection() {} },
         BlackPyColorAssets: { prepare: prepareAssets || (async () => ({
             preparationId: "prepared", project: definition, images: new Map(), dispose() {},
         })) },
@@ -90,7 +96,7 @@ function browser({ clipboardError, definition = project, displayError = false, p
         window, document, WebSocket, BroadcastChannel, URLSearchParams, AbortController, AbortSignal, Error,
         URL: { createObjectURL: blob => "blob:" + blob.name, revokeObjectURL() {} },
         Image: class { async decode() {} },
-        setTimeout, clearTimeout,
+        setTimeout, clearTimeout, performance,
         navigator: { clipboard: { async writeText(code) {
             if (clipboardError) throw new Error("복사를 허용해 주세요.");
             copied.push(code);
@@ -113,7 +119,7 @@ function browser({ clipboardError, definition = project, displayError = false, p
                 }) };
             }
             return { ok: true, status: 200, json: async () =>
-                url === "/api/project" || url === "/api/layout" || url.startsWith("/api/pictures?") ? definition : ({}) };
+                url === "/api/project" || url.startsWith("/api/layout") || url.startsWith("/api/pictures?") ? definition : ({}) };
         },
     },);
     for (const source of scripts) vm.runInContext(source, context);
@@ -127,6 +133,9 @@ function browser({ clipboardError, definition = project, displayError = false, p
         announcements, announce: () => channel.emit("message", { data: "connected" }),
         closeRequests: () => closeRequests, };
 }
+
+const instanceCards = app => Array.from(app.element("instance-cards").children, ({ children: [, text, state] }) =>
+    [...text.children.map(line => line.textContent), state.textContent]);
 
 test("project loading fetches every distinct costume image before switching or stamping", async () => {
     const app = browser({ definition: {
@@ -380,10 +389,11 @@ test("all actor positions and live lookup names update without object selection"
         ],
     },);
     await setImmediate();
-    assert.equal(app.element("position-report").hidden, false);
-    assert.deepEqual(Array.from(app.element("position-report").children, row => row.textContent), [
-        '고양이 "하나" · x 15 · y 20 · 방향 90°', '자동차 "둘" · x 100 · y 40 · 방향 0°',
-    ],);
+    await pause(220);
+    assert.equal(app.element("instance-empty").hidden, true);
+    assert.deepEqual(instanceCards(app), [
+        ['고양이 "하나"', "x 15 · y 20 · 90°", "보임"], ['자동차 "둘"', "x 100 · y 40 · 0°", "보임"],
+    ]);
     app.element("categories").children[5].emit("click");
     const positionCard = app.element("command-cards").children
         .find(card => card.children[0]?.textContent === "위치 가져오기");
@@ -392,7 +402,8 @@ test("all actor positions and live lookup names update without object selection"
     assert.deepEqual(app.copied, ['위치_가져오기("고양이 \\"하나\\"")']);
     app.state("two", "running", null);
     await setImmediate();
-    assert.match(app.element("position-report").children[0].textContent, /^고양이 ·/);
+    await pause(220);
+    assert.equal(instanceCards(app)[0][0], "고양이");
     const resetCard = app.element("command-cards").children
         .find(card => card.children[0]?.textContent === "위치 가져오기");
     resetCard.children[1].emit("click");
@@ -665,4 +676,39 @@ test("dropped pictures go where they land and large files are explained", async 
     await setImmediate();
     assert.equal(uploads().length, 3);
     assert.match(app.element("notice-message").textContent, /5MB.*사진.png/);
+});
+
+test("Delete removes the chosen character and history keys follow in order", async () => {
+    const app = arranging();
+    app.state(null, "ready");
+    await setImmediate();
+    const edits = () => app.requests.filter(request => request.url.startsWith("/api/layout"))
+        .map(request => [request.url, request.body]);
+    const key = (code, extra = {}) => app.window.emit("keydown", { code, target: {}, ...extra });
+    const settle = async () => { for (let i = 0; i < 20; i++) await setImmediate(); };
+
+    assert.equal(key("Delete"), true);
+    await settle();
+    assert.equal(edits().length, 0);
+    assert.match(app.element("notice-message").textContent, /눌러 고른 뒤 Delete/);
+
+    app.element("stage").emit("pointerdown", pointer(0, 0));
+    app.window.emit("pointerup", pointer(0, 0));
+    key("Delete");
+    // The Korean input mode reports another character for the same physical key.
+    key("KeyZ", { ctrlKey: true, key: "ㅋ" });
+    key("KeyY", { ctrlKey: true, key: "ㅛ" });
+    key("KeyZ", { ctrlKey: true, shiftKey: true });
+    await settle();
+    assert.deepEqual(edits(), [["/api/layout/remove", { index: 0, name: "비행기" }],
+        ["/api/layout/undo", {}], ["/api/layout/redo", {}], ["/api/layout/redo", {}]]);
+
+    const typing = { closest: () => ({}) };
+    assert.equal(key("Delete", { target: typing }), false);
+    assert.equal(key("KeyZ", { ctrlKey: true, target: typing }), false);
+    assert.equal(key("KeyZ", { ctrlKey: true, isComposing: true }), false);
+    app.state("one", "running", { active: true, sprites: [] });
+    assert.equal(key("KeyZ", { ctrlKey: true }), false);
+    await settle();
+    assert.equal(edits().length, 4);
 });

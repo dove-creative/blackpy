@@ -33,7 +33,7 @@
 
     /**
      * The host supplies the project view: ready(), sprites(), point(event), place(request), addPicture(file, request),
-     * showLayout(), redraw(), notify(message) and thumbnail(canvas, sprite).
+     * showLayout(), redraw(), notify(message), selected(), select(id) and thumbnail(canvas, sprite).
      */
     class StageLayout {
         constructor(elements, host) {
@@ -68,6 +68,7 @@
             const button = document.createElement("button");
             button.type = "button";
             button.className = "tray-item";
+            button.setAttribute("aria-pressed", String(sprite.id === this.host.selected()));
             button.setAttribute("aria-label", `${sprite.label}, 숨겨 둔 캐릭터. 누르면 무대에 꺼내요.`);
             const picture = document.createElement("canvas");
             picture.width = picture.height = 96;
@@ -80,6 +81,7 @@
                 event.preventDefault();
                 this.host.showLayout();
                 this.begin(event, button, index, { x: 0, y: 0 });
+                this.host.select(sprite.id);
             });
             // Only a key press arrives without a preceding pointer.
             button.addEventListener("click", event => {
@@ -93,10 +95,14 @@
             const point = this.host.point(event);
             const sprites = this.host.sprites();
             const index = point ? hitSprite(sprites, point) : -1;
-            if (index < 0) return false;
+            if (index < 0) {
+                this.host.select(null);
+                return false;
+            }
             event.preventDefault();
             this.begin(event, this.elements.stage, index,
                 { x: sprites[index].x - point.x, y: sprites[index].y - point.y });
+            this.host.select(sprites[index].id);
             return true;
         }
 
