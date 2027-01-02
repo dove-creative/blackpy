@@ -53,6 +53,12 @@
     let connectionNotice = "";
     let actionNotice = "";
     let progressNotice = "";
+    // The run this page asked for, until its first state arrives.
+    let requestedRunId = null;
+    // Student code waits until this page has drawn the run, so its first moments are never missed.
+    const firstScene = { runId: null, startedHere: false, draws: 0, timer: null, reported: null };
+    // A delayed state followed by newer ones is skipped instead of drawn late.
+    const lateState = { text: null, output: null, timer: null };
     let inputRunId = null;
     let capturedPointer = null;
     let project = null;
@@ -382,6 +388,7 @@
 
         for (const entry of projectImages.values()) URL.revokeObjectURL(entry.url);
         projectImages = loaded;
+        firstScene.runId = state.runId;
         updateTray();
         requestDraw();
     }
@@ -407,6 +414,8 @@
         project = preparedAssets.project;
         projectImages = preparedAssets.images;
         preparedAssets = null;
+        firstScene.runId = state.runId;
+        firstScene.startedHere = true;
         return true;
     }
 
@@ -554,8 +563,10 @@
         }
 
         runStatus.dataset.status = state.status;
-        const message = connectionNotice || actionNotice || progressNotice || state.error || "";
-        const loading = Boolean(progressNotice) && !connectionNotice && !actionNotice;
+        const progress = progressNotice
+            || (requestedRunId || (state.waiting && state.status === "running") ? "실행을 준비하는 중입니다." : "");
+        const message = connectionNotice || actionNotice || progress || state.error || "";
+        const loading = Boolean(progress) && !connectionNotice && !actionNotice;
 
         if (noticeMessage.textContent !== message) {
             noticeMessage.textContent = message;
@@ -760,6 +771,7 @@
             status: message.status,
             runId: message.runId,
             preparationId: message.preparationId || null,
+            waiting: message.waiting === true,
             error: typeof message.error === "string" ? message.error : null,
             scene: message.scene?.active === true ? message.scene : null,
         };
@@ -770,7 +782,10 @@
 
         if (newRun) {
             actionNotice = "";
+            clearTimeout(firstScene.timer);
+            Object.assign(firstScene, { runId: null, startedHere: false, draws: 0, timer: null });
         }
+        if (requestedRunId === state.runId) requestedRunId = null;
         if (newRun || state.status === "running") {
             showingLayout = false;
             layout.cancel();
@@ -795,8 +810,55 @@
             ? `움직이는 놀이 무대. ${sceneText}`
             : "캐릭터를 움직이는 무대. 가운데가 원점이며 오른쪽과 위쪽이 양수입니다.",);
         if (newRun && !adoptedAssets) void loadProject();
+        if (state.waiting && state.scene) watchFirstScene();
         updateControls();
         requestDraw();
+    }
+
+    // Hidden pages draw nothing, and a page that only watches leaves the report to the one that started the run.
+    function watchFirstScene() {
+        if (firstScene.startedHere && document.hidden) reportFirstScene();
+        else firstScene.timer ??= window.setTimeout(reportFirstScene, firstScene.startedHere ? 10000 : 3000);
+    }
+
+    function reportFirstScene() {
+        if (!state.waiting || firstScene.reported === state.runId) return;
+        firstScene.reported = state.runId;
+        // The executor continues on its own when this report is lost.
+        fetch("/api/shown", {
+            method: "POST", headers: { "Content-Type": "application/json", "X-Playground-Token": token },
+            body: JSON.stringify({ runId: state.runId }),
+        }).catch(() => {});
+    }
+
+    function receiveState(text) {
+        const late = Date.now() - Number(/^\{"type":"\w+","sent":(\d+)/.exec(text)?.[1]) > 100;
+
+        if (!late && lateState.timer === null) {
+            applyMessage(text);
+            return;
+        }
+
+        // Only a snapshot carries the console, so the latest one is kept beside the latest scene.
+        lateState.text = text;
+        if (text.startsWith('{"type":"snapshot"')) lateState.output = text;
+        lateState.timer ??= window.setTimeout(() => {
+            const { text: latest, output } = lateState;
+            Object.assign(lateState, { text: null, output: null, timer: null });
+            if (output !== null && output !== latest) applyMessage(output);
+            applyMessage(latest);
+        }, 0);
+    }
+
+    function applyMessage(text) {
+        try {
+            const message = JSON.parse(text);
+            if (!receivedSnapshot && message.type !== "snapshot") return;
+            if (message.type === "snapshot" || message.type === "state") applyState(message);
+        } catch {
+            actionNotice = "화면 정보를 읽지 못했어요. 새로고침해 주세요.";
+            updateControls();
+        }
     }
 
     function renderOutput(lines, newRun) {
@@ -840,7 +902,7 @@
                 preparedAssets = await window.BlackPyColorAssets.prepare(token);
                 if (leavingPage || !connected || !receivedSnapshot)
                     throw new Error("웹 화면 연결을 확인한 뒤 다시 시작해 주세요.");
-                requestBody = JSON.stringify({ preparationId: preparedAssets.preparationId });
+                requestBody = JSON.stringify({ preparationId: preparedAssets.preparationId, waitForScreen: true });
                 progressNotice = "실행을 준비하는 중입니다.";
                 updateControls();
             }
@@ -858,6 +920,8 @@
             if (body.status) {
                 applyState(body);
             }
+            // Keeps the notice steady until the run itself reports that it is waiting.
+            if (body.runId && body.runId !== state.runId) requestedRunId = body.runId;
 
             if (body.runId === state.runId && body.preparationId === state.preparationId)
                 adoptPreparedAssets();
@@ -895,26 +959,16 @@
         currentSocket.addEventListener("message", event => {
             if (socket !== currentSocket) return;
 
-            try {
-                const message = JSON.parse(event.data);
-
-                if (!receivedSnapshot && message.type !== "snapshot") {
-                    return;
-                }
-
-                if (message.type === "snapshot" || message.type === "state") {
-                    applyState(message);
-                }
-            } catch {
-                actionNotice = "화면 정보를 읽지 못했어요. 새로고침해 주세요.";
-                updateControls();
-            }
+            receiveState(event.data);
         },);
 
         currentSocket.addEventListener("close", () => {
             if (socket !== currentSocket || leavingPage) return;
             connected = false;
             receivedSnapshot = false;
+            requestedRunId = null;
+            clearTimeout(lateState.timer);
+            Object.assign(lateState, { text: null, output: null, timer: null });
             reconnectAttempts += 1;
 
             if (reconnectAttempts < maximumReconnectAttempts) {
@@ -981,6 +1035,9 @@
             && scene.displays.find(display => window.BlackPyLayout.displayId(display) === selectedId);
         if (board) window.BlackPySceneRenderer.drawSelection(context, { x: board.x, y: board.y, heading: 0,
             width: window.BlackPyDisplay.width * board.scale, height: window.BlackPyDisplay.height * board.scale });
+        // Several drawn scenes show that the whole path to the screen is running, not only its first step.
+        if (state.waiting && state.scene && firstScene.runId === state.runId && ++firstScene.draws >= 3)
+            reportFirstScene();
     }
 
     function showPaletteToggle() {
@@ -1060,6 +1117,7 @@
     window.addEventListener("blur", releaseInput);
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) releaseInput();
+        if (state.waiting && state.scene) watchFirstScene();
     },);
     window.addEventListener("resize", resizeCanvas);
     stageChannel.addEventListener("message", () => { void closeReplacedTab(); });

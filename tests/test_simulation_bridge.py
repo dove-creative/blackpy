@@ -48,6 +48,35 @@ class SimulationBridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(exchanges[0])
         self.assertTrue(exchanges[-1])
 
+    async def run_waiting(self, source, answers):
+        runtime = make_runtime(source)
+        runtime.waits_for_screen = True
+        self.addAsyncCleanup(runtime.close)
+        seen = []
+
+        class Transport:
+            async def exchange(self, scene, actors, commands, ready, completed, contact_ack):
+                seen.append((ready, hasattr(runtime.global_variables, "맨위")))
+                return reply(runtime, **(answers.pop(0) if answers else {}))
+
+        await runtime.run(Transport())
+        return runtime, seen
+
+    async def test_no_student_line_runs_before_the_screen_is_drawn(self):
+        runtime, seen = await self.run_waiting(
+            '전역.맨위 = True\n전역.키들 = []\ndef 키_누름(키):\n    전역.키들.append(키)\n    멈추기()\n',
+            [{"waiting": True}, {"waiting": True}, {"events": [{"kind": "keydown", "key": "a"}]}],
+        )
+        self.assertEqual(seen[:3], [(False, False)] * 3)
+        self.assertEqual(runtime.global_variables.키들, ["a"])
+
+    async def test_stopping_while_waiting_ends_without_running_student_code(self):
+        runtime, seen = await self.run_waiting(
+            '전역.맨위 = True\n', [{"waiting": True}, {"waiting": True, "stopRequested": True}],
+        )
+        self.assertEqual(len(seen), 2)
+        self.assertFalse(hasattr(runtime.global_variables, "맨위"))
+
     async def test_motion_is_sent_once_and_resumes_with_resolved_pose(self):
         runtime = await self.prepare(
             '결과 = []\ndef 시작했을_때():\n    앞으로(100)\n    결과.append(위치_가져오기())\n',

@@ -129,6 +129,19 @@ namespace BlackThunder.BlackPy
         }
     }
 
+    /// <summary>The one line a waiting Python process receives when its run begins.</summary>
+    internal class RunSnapshot : ProjectSnapshot
+    {
+        public string RunId { get; }
+        public bool WaitForScreen { get; }
+
+        public RunSnapshot(ProjectSnapshot source, string runId, bool waitForScreen) : base(source.Project, source.Sources)
+        {
+            RunId = runId;
+            WaitForScreen = waitForScreen;
+        }
+    }
+
     public static class ProjectLoader
     {
         // Internal

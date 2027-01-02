@@ -40,9 +40,13 @@ namespace BlackThunder.BlackPy
     public class StateMessage
     {
         public string Type { get; set; } = "snapshot";
+        // Stays near the front so a busy page can judge the delay without parsing the scene.
+        public long Sent { get; set; }
         public string Status { get; set; } = "ready";
         public string? RunId { get; set; }
         public string? PreparationId { get; set; }
+        // Python is ready, but student code starts only after a page has drawn this run.
+        public bool Waiting { get; set; }
         public SceneState Scene { get; set; } = new();
         public string? Error { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -53,9 +57,11 @@ namespace BlackThunder.BlackPy
         public string Serialize(bool includeOutput) => JsonSerializer.Serialize(new StateMessage
         {
             Type = includeOutput ? "snapshot" : "state",
+            Sent = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             Status = Status,
             RunId = RunId,
             PreparationId = PreparationId,
+            Waiting = Waiting,
             Scene = Scene,
             Error = Error,
             Output = includeOutput ? Output : null,

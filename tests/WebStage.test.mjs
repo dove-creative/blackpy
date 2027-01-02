@@ -36,6 +36,7 @@ function browser({ clipboardError, definition = project, displayError = false, f
     const requests = [];
     const copied = [];
     const cookies = [];
+    const frames = [];
     const captured = new Set();
     const rootClasses = new Set(folded ? ["palette-folded"] : []);
     const document = eventTarget({ hidden: false, activeElement: null, documentElement: { classList: {
@@ -95,8 +96,8 @@ function browser({ clipboardError, definition = project, displayError = false, f
     const window = eventTarget({
         close() { closeRequests += 1; },
         location: { hash: "#token=abc", protocol: "http:", host: "127.0.0.1:1234" },
-        requestAnimationFrame() {}, devicePixelRatio: 2, setTimeout,
-        BlackPySceneRenderer: { drawThumbnail() {}, drawSelection() {} },
+        requestAnimationFrame(callback) { frames.push(callback); }, devicePixelRatio: 2, setTimeout,
+        BlackPySceneRenderer: { draw() {}, drawThumbnail() {}, drawSelection() {} },
         BlackPyColorAssets: { prepare: prepareAssets || (async () => ({
             preparationId: "prepared", project: definition, images: new Map(), dispose() {},
         })) },
@@ -137,7 +138,8 @@ function browser({ clipboardError, definition = project, displayError = false, f
         data: JSON.stringify({ type: "snapshot", runId, status, scene, output, preparationId }),
     },);
     const inputs = () => requests.filter(request => request.url === "/api/input").map(request => request.body);
-    return { cookies, document, window, element, requests, state, inputs, copied, captured,
+    return { frame: () => frames.splice(0).forEach(callback => callback()), message: text => socket.emit("message", { data: text }),
+        cookies, document, window, element, requests, state, inputs, copied, captured,
         disconnect: () => socket.emit("close"), connect: () => socket.emit("open"),
         announcements, announce: () => channel.emit("message", { data: "connected" }),
         closeRequests: () => closeRequests, };
@@ -285,7 +287,8 @@ test("run waits for the asset preparation and sends its identity", async () => {
     assert.equal(app.element("notice").dataset.state, "loading");
     finishPreparation({ preparationId: "frozen", project, images: new Map(), dispose() {} });
     await setImmediate();
-    assert.deepEqual(app.requests.find(request => request.url === "/api/run").body, { preparationId: "frozen" });
+    assert.deepEqual(app.requests.find(request => request.url === "/api/run").body,
+        { preparationId: "frozen", waitForScreen: true });
     const before = app.requests.filter(request => request.url === "/api/project").length;
     app.state("new", "running", null, undefined, "frozen");
     await setImmediate();
@@ -799,4 +802,53 @@ test("the palette folds, keeps its focus, and remembers its state without depend
     const blocked = browser({ cookieError: true });
     blocked.element("palette-toggle").emit("click");
     assert.equal(blocked.element("palette-toggle")["aria-expanded"], "false");
+});
+
+const shownRuns = app => app.requests.filter(request => request.url === "/api/shown").map(request => request.body.runId);
+const waitingState = (runId, extra = {}) => JSON.stringify({ type: "snapshot", sent: Date.now(), runId,
+    status: "running", preparationId: "prepared", waiting: true, output: [],
+    scene: { active: true, background: "plain", sprites: [], stamps: [], displays: [], message: "" }, ...extra });
+
+test("a started run is reported after its scene was drawn several times", async () => {
+    const app = browser({ actionResponse: async () => ({ ok: true, json: async () => ({ runId: "one" }) }) });
+    app.state(null, "ready");
+    await setImmediate();
+    app.element("start-button").emit("click");
+    for (let i = 0; i < 10; i++) await setImmediate();
+    // The notice stays between the answer and the first state of the run.
+    assert.equal(app.element("loading-overlay").hidden, false);
+    app.message(waitingState("one", { scene: null }));
+    app.frame();
+    assert.match(app.element("notice-message").textContent, /실행을 준비하는 중/);
+    for (let i = 0; i < 2; i++) { app.message(waitingState("one")); app.frame(); }
+    assert.deepEqual(shownRuns(app), []);
+    for (let i = 0; i < 3; i++) { app.message(waitingState("one")); app.frame(); }
+    assert.deepEqual(shownRuns(app), ["one"]);
+    app.message(waitingState("one", { waiting: false }));
+    assert.equal(app.element("loading-overlay").hidden, true);
+});
+
+test("a hidden page that started a run reports it without drawing", async () => {
+    const app = browser();
+    app.state(null, "ready");
+    await setImmediate();
+    app.element("start-button").emit("click");
+    for (let i = 0; i < 10; i++) await setImmediate();
+    app.document.hidden = true;
+    app.message(waitingState("one"));
+    assert.deepEqual(shownRuns(app), ["one"]);
+});
+
+test("delayed states are skipped up to the latest one while the console is kept", async () => {
+    const app = browser();
+    app.state("one", "running", { active: true, sprites: [] });
+    const scene = x => ({ active: true, sprites: [{ id: "actor-1", label: "공", x, y: 0, heading: 0 }], message: `장면 ${x}` });
+    const late = (type, x, extra = {}) => app.message(JSON.stringify({ type, sent: Date.now() - 500, runId: "one",
+        status: "running", scene: scene(x), ...extra }));
+    late("snapshot", 1, { output: [{ stream: "stdout", text: "하나" }] });
+    for (let x = 2; x <= 9; x++) late("state", x);
+    assert.equal(app.element("scene-message").textContent, "");
+    await pause(20);
+    assert.equal(app.element("scene-message").textContent, "장면 9");
+    assert.equal(app.element("output-placeholder").hidden, true);
 });

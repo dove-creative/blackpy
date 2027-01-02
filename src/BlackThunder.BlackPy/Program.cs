@@ -141,8 +141,14 @@ namespace BlackThunder.BlackPy
             app.MapPost("/api/run", async context =>
             {
                 var request = await ReadPreparedRunAsync(context);
-                var state = await session!.RunAsync(request?.PreparationId);
+                var state = await session!.RunAsync(request?.PreparationId, request?.WaitForScreen ?? false);
                 await context.Response.WriteAsJsonAsync(new { ok = true, state.RunId, state.PreparationId });
+            });
+            app.MapPost("/api/shown", async context =>
+            {
+                var request = await context.Request.ReadFromJsonAsync<ScreenShownRequest>(StateMessage.JsonOptions);
+                await session!.ScreenShownAsync(request?.RunId ?? "");
+                await context.Response.WriteAsJsonAsync(new { ok = true });
             });
             app.MapPost("/api/color-assets/prepare", async context =>
                 await context.Response.WriteAsJsonAsync(await session!.PrepareColorsAsync()));
@@ -214,7 +220,7 @@ namespace BlackThunder.BlackPy
             app.MapPost("/api/restart", async context =>
             {
                 var request = await ReadPreparedRunAsync(context);
-                var state = await session!.RestartAsync(request?.PreparationId);
+                var state = await session!.RestartAsync(request?.PreparationId, request?.WaitForScreen ?? false);
                 await context.Response.WriteAsJsonAsync(new { ok = true, state.RunId, state.PreparationId });
             });
             app.MapPost("/api/physics/step", async (HttpContext context) =>
