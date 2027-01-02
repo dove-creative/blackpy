@@ -30,13 +30,23 @@ function eventTarget(extra = {}) {
     };
 }
 
-function browser({ clipboardError, definition = project, displayError = false, prepareAssets, actionResponse,
+function browser({ clipboardError, definition = project, displayError = false, folded = false, cookieError = false, prepareAssets, actionResponse,
     stateResponse = async () => ({ ok: true }) } = {}) {
     const elements = new Map();
     const requests = [];
     const copied = [];
+    const cookies = [];
+    const frames = [];
     const captured = new Set();
-    const document = eventTarget({ hidden: false, activeElement: null });
+    const rootClasses = new Set(folded ? ["palette-folded"] : []);
+    const document = eventTarget({ hidden: false, activeElement: null, documentElement: { classList: {
+        contains: name => rootClasses.has(name),
+        toggle: name => !rootClasses.delete(name) && Boolean(rootClasses.add(name)),
+    } } });
+    Object.defineProperty(document, "cookie", { set(value) {
+        if (cookieError) throw new Error("SecurityError");
+        cookies.push(value);
+    } });
     const element = id => {
         if (!elements.has(id)) {
             const classes = new Set();
@@ -86,8 +96,8 @@ function browser({ clipboardError, definition = project, displayError = false, p
     const window = eventTarget({
         close() { closeRequests += 1; },
         location: { hash: "#token=abc", protocol: "http:", host: "127.0.0.1:1234" },
-        requestAnimationFrame() {}, devicePixelRatio: 2, setTimeout,
-        BlackPySceneRenderer: { drawThumbnail() {}, drawSelection() {} },
+        requestAnimationFrame(callback) { frames.push(callback); }, devicePixelRatio: 2, setTimeout,
+        BlackPySceneRenderer: { draw() {}, drawThumbnail() {}, drawSelection() {} },
         BlackPyColorAssets: { prepare: prepareAssets || (async () => ({
             preparationId: "prepared", project: definition, images: new Map(), dispose() {},
         })) },
@@ -128,7 +138,8 @@ function browser({ clipboardError, definition = project, displayError = false, p
         data: JSON.stringify({ type: "snapshot", runId, status, scene, output, preparationId }),
     },);
     const inputs = () => requests.filter(request => request.url === "/api/input").map(request => request.body);
-    return { document, window, element, requests, state, inputs, copied, captured,
+    return { frame: () => frames.splice(0).forEach(callback => callback()), message: text => socket.emit("message", { data: text }),
+        cookies, document, window, element, requests, state, inputs, copied, captured,
         disconnect: () => socket.emit("close"), connect: () => socket.emit("open"),
         announcements, announce: () => channel.emit("message", { data: "connected" }),
         closeRequests: () => closeRequests, };
@@ -276,7 +287,8 @@ test("run waits for the asset preparation and sends its identity", async () => {
     assert.equal(app.element("notice").dataset.state, "loading");
     finishPreparation({ preparationId: "frozen", project, images: new Map(), dispose() {} });
     await setImmediate();
-    assert.deepEqual(app.requests.find(request => request.url === "/api/run").body, { preparationId: "frozen" });
+    assert.deepEqual(app.requests.find(request => request.url === "/api/run").body,
+        { preparationId: "frozen", waitForScreen: true });
     const before = app.requests.filter(request => request.url === "/api/project").length;
     app.state("new", "running", null, undefined, "frozen");
     await setImmediate();
@@ -636,23 +648,28 @@ test("dragging moves a character, sends it to the tray, and takes one out", asyn
     assert.deepEqual(layouts()[2], { index: 1, name: "벌", x: -120, y: 60, active: true });
 });
 
-test("a finished scene stays until the layout button, and a running stage cannot be arranged", async () => {
+test("a finished scene stays until the reset button, and a running stage cannot be arranged", async () => {
     const app = arranging();
     const scene = { active: true, sprites: [] };
     app.state("one", "running", scene);
     await setImmediate();
-    const button = app.element("layout-button");
+    const button = app.element("reset-button");
     assert.match(app.element("input-hint").textContent, /^무대를 누른 뒤/);
     app.element("stage").emit("pointerdown", pointer(0, 0));
     app.window.emit("pointerup", pointer(100, 0));
-    assert.equal(button.hidden, true);
+    assert.equal(button.disabled, false);
     app.state("one", "completed", scene);
-    assert.equal(button.hidden, false);
+    assert.equal(button.disabled, false);
     app.element("stage").emit("pointerdown", pointer(0, 0));
     app.window.emit("pointerup", pointer(100, 0));
-    assert.match(app.element("input-hint").textContent, /처음 배치 보기/);
+    assert.match(app.element("input-hint").textContent, /처음으로/);
     button.emit("click");
-    assert.equal(button.hidden, true);
+    await setImmediate();
+    assert.ok(app.requests.some(request => request.url === "/api/reset"));
+    assert.ok(!app.requests.some(request => request.url === "/api/color-assets/prepare"));
+    app.state("one", "ready");
+    await setImmediate();
+    assert.equal(button.disabled, true);
     assert.equal(app.element("input-hint").textContent, "");
     assert.ok(!app.requests.some(request => request.url === "/api/layout"));
     app.element("stage").emit("pointerdown", pointer(0, 0));
@@ -768,4 +785,119 @@ test("the sample makes scoreboards that move, open on a press, and leave with De
     app.window.emit("pointerup", pointer(0, 0));
     await settle();
     assert.equal(edits().length, before);
+});
+
+test("the palette folds, keeps its focus, and remembers its state without depending on cookies", async () => {
+    const app = browser();
+    app.state("one");
+    const toggle = app.element("palette-toggle");
+    const shown = () => [toggle["aria-expanded"], toggle["aria-label"]];
+    assert.deepEqual(shown(), ["true", "블록 모음 접기"]);
+    toggle.focus();
+    toggle.emit("click");
+    assert.deepEqual(shown(), ["false", "블록 모음 펴기"]);
+    assert.equal(app.document.activeElement, toggle);
+    assert.match(app.cookies[0], /^blackpy-palette=folded; Max-Age=31536000; Path=\/; SameSite=Strict$/);
+    toggle.emit("click");
+    assert.deepEqual(shown(), ["true", "블록 모음 접기"]);
+    assert.match(app.cookies[1], /^blackpy-palette=open;/);
+    assert.ok(!app.requests.some(request => request.url === "/api/stop"));
+
+    assert.equal(browser({ folded: true }).element("palette-toggle")["aria-expanded"], "false");
+    const blocked = browser({ cookieError: true });
+    blocked.element("palette-toggle").emit("click");
+    assert.equal(blocked.element("palette-toggle")["aria-expanded"], "false");
+});
+
+const shownRuns = app => app.requests.filter(request => request.url === "/api/shown").map(request => request.body.runId);
+const waitingState = (runId, extra = {}) => JSON.stringify({ type: "snapshot", sent: Date.now(), runId,
+    status: "running", preparationId: "prepared", waiting: true, output: [],
+    scene: { active: true, background: "plain", sprites: [], stamps: [], displays: [], message: "" }, ...extra });
+
+test("a started run is reported after its scene was drawn several times", async () => {
+    const app = browser({ actionResponse: async () => ({ ok: true, json: async () => ({ runId: "one" }) }) });
+    app.state(null, "ready");
+    await setImmediate();
+    app.element("start-button").emit("click");
+    for (let i = 0; i < 10; i++) await setImmediate();
+    // The notice stays between the answer and the first state of the run.
+    assert.equal(app.element("loading-overlay").hidden, false);
+    app.message(waitingState("one", { scene: null }));
+    app.frame();
+    assert.match(app.element("notice-message").textContent, /실행을 준비하는 중/);
+    for (let i = 0; i < 2; i++) { app.message(waitingState("one")); app.frame(); }
+    assert.deepEqual(shownRuns(app), []);
+    for (let i = 0; i < 3; i++) { app.message(waitingState("one")); app.frame(); }
+    assert.deepEqual(shownRuns(app), ["one"]);
+    app.message(waitingState("one", { waiting: false }));
+    assert.equal(app.element("loading-overlay").hidden, true);
+});
+
+test("a hidden page that started a run reports it without drawing", async () => {
+    const app = browser();
+    app.state(null, "ready");
+    await setImmediate();
+    app.element("start-button").emit("click");
+    for (let i = 0; i < 10; i++) await setImmediate();
+    app.document.hidden = true;
+    app.message(waitingState("one"));
+    assert.deepEqual(shownRuns(app), ["one"]);
+});
+
+test("delayed states are skipped up to the latest one while the console is kept", async () => {
+    const app = browser();
+    app.state("one", "running", { active: true, sprites: [] });
+    const scene = x => ({ active: true, sprites: [{ id: "actor-1", label: "공", x, y: 0, heading: 0 }], message: `장면 ${x}` });
+    const late = (type, x, extra = {}) => app.message(JSON.stringify({ type, sent: Date.now() - 500, runId: "one",
+        status: "running", scene: scene(x), ...extra }));
+    late("snapshot", 1, { output: [{ stream: "stdout", text: "하나" }] });
+    for (let x = 2; x <= 9; x++) late("state", x);
+    assert.equal(app.element("scene-message").textContent, "");
+    await pause(20);
+    assert.equal(app.element("scene-message").textContent, "장면 9");
+    assert.equal(app.element("output-placeholder").hidden, true);
+});
+
+test("the resource tab lists each character once and places more objects of it", async () => {
+    const definition = structuredClone(pictures);
+    definition.actors.push({ ...definition.actors[1], active: true, copy: 0, x: 200 });
+    const app = arranging({ definition });
+    app.state(null, "ready");
+    await setImmediate();
+    const blocks = app.element("blocks-tab"), resources = app.element("resources-tab");
+    blocks.emit("keydown", { key: "ArrowRight", target: blocks });
+    assert.equal(app.document.activeElement, resources);
+    assert.deepEqual([resources["aria-selected"], resources.tabIndex, blocks.tabIndex], ["true", 0, -1]);
+    assert.deepEqual([app.element("blocks-panel").hidden, app.element("resources-panel").hidden], [true, false]);
+    assert.equal(app.element("palette-title").textContent, "리소스");
+
+    const items = () => app.element("resource-items").children;
+    assert.deepEqual(Array.from(items(), item => item.children.slice(1).map(span => span.textContent)),
+        [["비행기", "무대에 1개"], ["벌", "무대에 1개"]]);
+    const edits = () => app.requests.filter(request => request.url.startsWith("/api/layout"))
+        .map(request => [request.url, request.body]);
+    const settle = async () => { for (let i = 0; i < 20; i++) await setImmediate(); };
+    const outside = { ...pointer(0, 0), clientX: 900 };
+
+    items()[1].emit("pointerdown", outside);
+    app.window.emit("pointerup", { ...outside, clientX: 950 });
+    await settle();
+    assert.equal(edits().length, 0);
+    items()[1].emit("pointerdown", outside);
+    app.window.emit("pointerup", pointer(-60, 40));
+    await settle();
+    items()[0].emit("click", { detail: 0 });
+    await settle();
+    assert.deepEqual(edits(), [["/api/layout/copy", { name: "벌", x: -60, y: 40 }],
+        ["/api/layout/copy", { name: "비행기", x: 0, y: 0 }]]);
+
+    // A placed copy returns to its place instead of entering the tray.
+    app.element("stage").emit("pointerdown", pointer(200, 0));
+    app.window.emit("pointerup", { ...pointer(0, 0), clientY: 350 });
+    await settle();
+    assert.equal(edits().length, 2);
+    assert.match(app.element("notice-message").textContent, /재료 칸에 넣을 수 없어요/);
+    app.window.emit("keydown", { code: "Delete", target: {} });
+    await settle();
+    assert.deepEqual(edits().pop(), ["/api/layout/remove", { index: 2, name: "벌" }]);
 });

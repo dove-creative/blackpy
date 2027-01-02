@@ -198,3 +198,27 @@ test("stopping the run also terminates Python child processes", async () => {
         catch (error) { if (error.code === "ESRCH") return true; throw error; }
     }, "child process cleanup",);
 },);
+
+test("a run that waits for the screen holds student code until it is reported", async () => {
+    await host.write('print("맨 위")\n전역.맨위 = print("대입")\ndef 시작했을_때():\n    print("시작")\n'
+        + 'def 키_누름(키):\n    print("키", 키)\n');
+    for (const action of ["/api/run", "/api/restart"]) {
+        await host.request("/api/color-assets/prepare", {});
+        const { runId } = (await host.request(action, { waitForScreen: true })).body;
+        await host.wait(() => host.state.runId === runId && host.state.scene?.active, "initial scene");
+        await host.input("keydown", { key: "a" });
+        await new Promise(resolve => setTimeout(resolve, 300));
+        assert.equal(host.text(), "");
+        assert.equal(host.state.waiting, true);
+        await host.request("/api/shown", { runId: "older" });
+        await host.request("/api/shown", { runId });
+        await host.wait(() => /키 a/.test(host.text()), "early key");
+        assert.equal(host.text(), "대입\n시작\n키 a");
+        assert.equal(host.state.waiting, false);
+    }
+
+    await host.request("/api/restart", { waitForScreen: true });
+    await host.stop();
+    assert.equal(host.text(), "");
+    assert.equal((await host.request("/api/state")).body.error, null);
+});

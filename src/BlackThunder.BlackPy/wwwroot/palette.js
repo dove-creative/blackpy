@@ -201,7 +201,7 @@
                 const size = actor.width && actor.height ? [actor.width, actor.height] : sizes[kind] || sizes.cat;
                 const direction = ((actor.heading ?? 0) % 360 + 360) % 360;
                 return {
-                    id: `actor-${index + 1}`, label: actor.name, kind, image: costume.image ?? null,
+                    id: `actor-${index + 1}`, label: actor.name, placed: (actor.copy ?? null) !== null, kind, image: costume.image ?? null,
                     x: actor.x ?? 0, y: actor.y ?? 0,
                     heading: actor.heading ?? 0, drawingHeadingOffset: 0, width: Math.max(1, size[0] * (actor.scale ?? 1)),
                     height: Math.max(1, size[1] * (actor.scale ?? 1)), active: actor.active !== false,

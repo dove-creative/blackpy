@@ -103,3 +103,39 @@ test("dropped pictures are placed, shot down from the tray, and remembered after
     assert.deepEqual(saved.actors, []);
     assert.deepEqual(saved.displays, [{ name: "점수판", variable: "점수", x: -290, y: 250, scale: 0.8 }]);
 });
+
+test("placed copies run by themselves beside the template, and a reset returns to the layout", async () => {
+    await host.close();
+    const stage = await new TestHost().open();
+    try {
+        await writeFile(path.join(stage.workspace, "project.json"),
+            JSON.stringify({ background: { file: "배경.py" }, actors: [] }));
+        await writeFile(path.join(stage.workspace, "배경.py"), [
+            "def 시작했을_때():", "    객체_가져오기('벌').복제하기()", "    print('찾음', 객체_가져오기('벌').위치_가져오기())",
+        ].join("\n"));
+        await mkdir(path.join(stage.workspace, "그림"));
+        await writeFile(path.join(stage.workspace, "그림", "벌.svg"), picture(1, 1));
+        await writeFile(path.join(stage.workspace, "벌.py"), [
+            "def 시작했을_때():", "    자신.처음 = 위치_가져오기()[0]", "    위치_정하기(자신.처음, 100)", "    기다리기(30)",
+        ].join("\n"));
+        await stage.request("/api/layout", { index: 0, name: "벌", x: -200, y: 0, active: false });
+        for (const x of [50, 150]) await stage.request("/api/layout/copy", { name: "벌", x, y: 0 });
+        const saved = await readFile(path.join(stage.workspace, "project.json"), "utf8");
+
+        await stage.run();
+        const bees = () => stage.state.scene.sprites.map(({ id, x, y, active }) => [id, x, y, active]);
+        await stage.wait(() => stage.state.scene?.sprites?.length === 4
+            && stage.state.scene.sprites.filter(sprite => sprite.y === 100).length === 3, "every bee started");
+        assert.deepEqual(bees(), [["actor-1", -200, 0, false], ["actor-2", 50, 100, true], ["actor-3", 150, 100, true],
+            ["clone-1", -200, 100, true]]);
+        assert.match(stage.text(), /찾음 \(-200(\.0)?, 0(\.0)?\)/);
+
+        for (const action of ["/api/run", null]) {
+            assert.equal((await stage.request("/api/reset", {})).status, 200);
+            const state = (await stage.request("/api/state")).body;
+            assert.deepEqual([state.status, state.scene.active, state.error], ["ready", false, null]);
+            if (action) await stage.request(action, { waitForScreen: true });
+        }
+        assert.equal(await readFile(path.join(stage.workspace, "project.json"), "utf8"), saved);
+    } finally { await stage.close(); }
+});

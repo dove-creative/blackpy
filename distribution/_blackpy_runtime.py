@@ -167,7 +167,9 @@ class ProjectRuntime:
     def __init__(self, snapshot, maximum_calls=4096):
         self.project = snapshot["project"]
         self.sources = snapshot["sources"]
+        self.waits_for_screen = snapshot.get("waitForScreen", False)
         self.maximum_calls = maximum_calls
+        self.prepared = None
         self.remote_exchange = None
         self.background_kind = "plain"
         self.message = ""
@@ -242,7 +244,8 @@ class ProjectRuntime:
             raise asyncio.CancelledError()
         await asyncio.sleep(0)
 
-    async def initialize(self):
+    def prepare(self):
+        """학생 코드를 실행하지 않고 모든 파일을 먼저 컴파일합니다."""
         source_map = {}
         for entry in self.sources:
             filename = str(Path(entry["filename"]).resolve())
@@ -264,8 +267,12 @@ class ProjectRuntime:
             if key not in compiled:
                 compiled[key] = compile_script(source, filename)
             prepared.append((obj, filename, source, compiled[key]))
+        self.prepared = prepared
 
-        for obj, filename, source, code in prepared:
+    async def initialize(self):
+        if self.prepared is None:
+            self.prepare()
+        for obj, filename, source, code in self.prepared:
             namespace = {
                 "__name__": f"__blackpy_script_{obj.id}__",
                 "__file__": filename, "__package__": None,
@@ -954,7 +961,7 @@ class ProjectRuntime:
             detail = "" if tag is None else f" (태그 '{tag}')"
             raise ValueError(f"'{name}' 이름의 객체가 없어요.{detail}")
         originals = [obj for obj in matches if not obj.is_clone]
-        candidates = originals or matches
+        candidates = [obj for obj in originals if not obj.is_placed] or originals or matches
         if len(candidates) != 1:
             raise ValueError(f"'{name}' 객체가 여러 개예요. 다른 태그로 구분하거나 복제하기()로 받은 객체를 써 주세요.")
         return candidates[0]
@@ -1515,7 +1522,24 @@ class ProjectRuntime:
             self.dispatch(self.pointer_target, "자신_클릭_중", delta_time=delta_time)
         self.dispatch_updates(delta_time)
 
+    async def wait_for_screen(self):
+        """웹 화면이 첫 장면을 그릴 때까지 기다리고 그동안 들어온 입력을 돌려줍니다."""
+        self.prepare()
+        while True:
+            result = await self.synchronize_remote(False)
+            if result.get("stopRequested"):
+                return None
+            if not result.get("waiting"):
+                return result["events"]
+            await asyncio.to_thread(time.sleep, 1 / 60)
+
     async def run_remote(self):
+        early_events = []
+        if self.waits_for_screen:
+            early_events = await self.wait_for_screen()
+            if early_events is None:
+                await self.close()
+                return
         initialization = asyncio.create_task(self.initialize())
         try:
             started = False
@@ -1538,6 +1562,7 @@ class ProjectRuntime:
                         self.request_stop()
                     self.start()
                     started = True
+                    self.accept(early_events)
                 now = time.perf_counter()
                 delta_time, previous = now - previous, now
                 self.elapsed += delta_time

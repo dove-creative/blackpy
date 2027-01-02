@@ -212,6 +212,39 @@ namespace BlackThunder.BlackPy.Tests
             Assert.ThrowsAsync<BlackPyException>(async () => await session.GetSourceAsync(running.RunId!));
         }
 
+        [Test]
+        public async Task WaitingRunKeepsInputAndStartsOnlyForItsOwnDrawnScreen()
+        {
+            using var directory = new ProjectTestDirectory();
+            var python = ProjectTestDirectory.PassivePython(await PythonCommand.ResolveAsync());
+            await using var session = new RuntimeSession(directory.Path, python, "http://127.0.0.1:1", "test-token");
+            await session.ConnectAsync();
+            var old = await session.RunAsync(null, waitForScreen: true);
+            Assert.That(old.Waiting, Is.True);
+            Assert.That((await session.StopAsync()).Waiting, Is.False);
+
+            await session.PrepareColorsAsync();
+            var running = await session.RunAsync(null, waitForScreen: true);
+            var request = Exchange(running.RunId!);
+            request.Ready = false;
+            await session.InputAsync(new InputRequest { RunId = running.RunId!, Kind = "keydown", Key = "a" });
+            var waiting = await session.ExchangeAsync(request);
+            Assert.That((waiting.Waiting, waiting.Events.Length), Is.EqualTo((true, 0)));
+
+            await session.ScreenShownAsync(old.RunId!);
+            request.Sequence++;
+            Assert.That((await session.ExchangeAsync(request)).Waiting, Is.True);
+            await session.ScreenShownAsync(running.RunId!);
+            request.Sequence++;
+            var started = await session.ExchangeAsync(request);
+            Assert.That((started.Waiting, started.Events.Length), Is.EqualTo((false, 1)));
+            Assert.That((await session.GetStateAsync()).Waiting, Is.False);
+
+            // Callers that do not ask for the wait start at once.
+            await session.StopAsync();
+            Assert.That((await session.RunAsync()).Waiting, Is.False);
+        }
+
         private static SimulationExchangeRequest Exchange(string runId) => new()
         {
             RunId = runId, Sequence = 1, Ready = true,

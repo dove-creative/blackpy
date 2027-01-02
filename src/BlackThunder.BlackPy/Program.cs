@@ -141,8 +141,14 @@ namespace BlackThunder.BlackPy
             app.MapPost("/api/run", async context =>
             {
                 var request = await ReadPreparedRunAsync(context);
-                var state = await session!.RunAsync(request?.PreparationId);
+                var state = await session!.RunAsync(request?.PreparationId, request?.WaitForScreen ?? false);
                 await context.Response.WriteAsJsonAsync(new { ok = true, state.RunId, state.PreparationId });
+            });
+            app.MapPost("/api/shown", async context =>
+            {
+                var request = await context.Request.ReadFromJsonAsync<ScreenShownRequest>(StateMessage.JsonOptions);
+                await session!.ScreenShownAsync(request?.RunId ?? "");
+                await context.Response.WriteAsJsonAsync(new { ok = true });
             });
             app.MapPost("/api/color-assets/prepare", async context =>
                 await context.Response.WriteAsJsonAsync(await session!.PrepareColorsAsync()));
@@ -179,6 +185,12 @@ namespace BlackThunder.BlackPy
                 if (request == null) throw new BlackPyException(400, "옮길 캐릭터와 위치가 필요합니다.");
                 await context.Response.WriteAsJsonAsync(await session!.PlaceActorAsync(request));
             });
+            app.MapPost("/api/layout/copy", async context =>
+            {
+                var request = await context.Request.ReadFromJsonAsync<ActorPlacementRequest>(StateMessage.JsonOptions);
+                if (request == null) throw new BlackPyException(400, "놓을 캐릭터와 위치가 필요합니다.");
+                await context.Response.WriteAsJsonAsync(await session!.AddCopyAsync(request));
+            });
             app.MapPost("/api/layout/remove", async context =>
             {
                 var request = await context.Request.ReadFromJsonAsync<ActorPlacementRequest>(StateMessage.JsonOptions);
@@ -211,10 +223,15 @@ namespace BlackThunder.BlackPy
                 await session!.StopAsync();
                 await context.Response.WriteAsJsonAsync(new { ok = true });
             });
+            app.MapPost("/api/reset", async context =>
+            {
+                await session!.ResetAsync();
+                await context.Response.WriteAsJsonAsync(new { ok = true });
+            });
             app.MapPost("/api/restart", async context =>
             {
                 var request = await ReadPreparedRunAsync(context);
-                var state = await session!.RestartAsync(request?.PreparationId);
+                var state = await session!.RestartAsync(request?.PreparationId, request?.WaitForScreen ?? false);
                 await context.Response.WriteAsJsonAsync(new { ok = true, state.RunId, state.PreparationId });
             });
             app.MapPost("/api/physics/step", async (HttpContext context) =>

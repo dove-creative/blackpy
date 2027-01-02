@@ -15,6 +15,7 @@ from _blackpy_runtime import HttpTransport, ProjectRuntime
 
 def main():
     snapshot = json.loads(sys.stdin.buffer.readline().decode("utf-8"))
+    os.environ["PLAYGROUND_RUN_ID"] = snapshot["runId"]
     if snapshot["sources"]:
         directory = str(Path(snapshot["sources"][0]["filename"]).resolve().parent)
         sys.path.insert(0, directory)

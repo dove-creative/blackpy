@@ -19,8 +19,10 @@ namespace BlackThunder.BlackPy
             public bool AddsPicture { get; set; }
             public string Digest { get; set; } = "";
             public string? Removed { get; set; }
-            // A change of the scoreboards keeps the whole list, with its order and unknown settings.
-            public bool ChangesDisplays { get; set; }
+            // Scoreboards and placed copies keep their whole list, with its order and unknown settings.
+            public string? List { get; set; }
+            public JsonNode? ListBefore { get; set; }
+            public JsonNode? ListAfter { get; set; }
         }
 
         // A character registered in project.json keeps its list position; the others belong to their picture name.
@@ -28,6 +30,8 @@ namespace BlackThunder.BlackPy
 
         // Internal
         private const int MaximumEdits = 200;
+        private const string Displays = "displays";
+        private const string Copies = "copies";
         private const string DisplayName = "점수판";
         private const double DisplayScale = 0.8;
         private static readonly string[] _placementKeys = { "x", "y", "active" };
@@ -43,6 +47,19 @@ namespace BlackThunder.BlackPy
         /// <summary>Saves where a character starts and whether it waits outside the stage.</summary>
         public ProjectDefinition Place(ActorPlacementRequest request)
         {
+            if (FindCopy(ProjectLoader.ReadDefinition(_directory), request) != null)
+            {
+                if (!request.Active)
+                    throw new BlackPyException(409, "더 놓은 캐릭터는 재료 칸에 넣을 수 없어요. 지우려면 고른 뒤 Delete를 눌러요.");
+
+                return EditList(Copies, (root, project) =>
+                {
+                    var copy = root[Copies]![FindCopy(project, request)!.Value]!;
+                    copy["x"] = request.X;
+                    copy["y"] = request.Y;
+                });
+            }
+
             var edit = new Edit();
             var project = SavePlacement(edit, request);
             if (Text(edit.Before) != Text(edit.After)) Remember(edit);
@@ -82,11 +99,41 @@ namespace BlackThunder.BlackPy
             }
         }
 
-        /// <summary>Takes a character off the project. Its picture is set aside and its script stays.</summary>
+        /// <summary>Places one more object that shares the name, picture, and script of a character.</summary>
+        public ProjectDefinition AddCopy(ActorPlacementRequest request) => EditList(Copies, (root, project) =>
+        {
+            if (!project.Actors.Any(actor => actor.Name == request.Name))
+                throw new BlackPyException(409, "캐릭터 목록이 바뀌었습니다. 새로고침한 뒤 다시 해 주세요.");
+            if (project.Actors.Length >= StageLimits.MaximumActors)
+                throw new BlackPyException(409,
+                    $"캐릭터는 모두 {StageLimits.MaximumActors}개까지 놓을 수 있어요. 안 쓰는 것을 지운 뒤 다시 해 주세요.");
+
+            if (root[Copies] is not JsonArray copies) root[Copies] = copies = new JsonArray();
+            copies.Add(new JsonObject { ["name"] = request.Name, ["x"] = request.X, ["y"] = request.Y });
+        });
+
+        /// <summary>
+        /// Takes one object off the stage. While copies remain, one of them takes the place of a removed original.
+        /// The picture of the last object is set aside and its script stays.
+        /// </summary>
         public ProjectDefinition Remove(ActorPlacementRequest request)
         {
             var project = ProjectLoader.ReadDefinition(_directory);
-            RequireActor(project, request);
+            if (FindCopy(project, request) != null)
+                return EditList(Copies, (root, current) => RemoveCopy(root, FindCopy(current, request)!.Value));
+
+            var heir = Array.Find(project.Actors, actor => actor.Name == request.Name && actor.Copy != null);
+            if (heir != null && Array.FindIndex(project.Actors, actor => actor.Name == request.Name) == request.Index)
+            {
+                var inheritance = new Edit { List = Copies };
+                project = SavePlacement(inheritance, new ActorPlacementRequest
+                {
+                    Index = request.Index, Name = request.Name, X = heir.X, Y = heir.Y, Active = true,
+                }, root => RemoveCopy(root, heir.Copy!.Value));
+                Remember(inheritance);
+                return project;
+            }
+
             var configured = ProjectLoader.ReadConfigured(_directory);
             if (request.Index < configured.Actors.Length)
                 throw new BlackPyException(409, $"'{request.Name}'은 선생님이 준비한 캐릭터라서 지울 수 없어요.");
@@ -105,7 +152,7 @@ namespace BlackThunder.BlackPy
 
         // Scoreboards
         /// <summary>Adds an unbound scoreboard behind the existing ones.</summary>
-        public ProjectDefinition AddDisplay(DisplayPlacementRequest request) => EditDisplays((root, project) =>
+        public ProjectDefinition AddDisplay(DisplayPlacementRequest request) => EditList(Displays, (root, project) =>
         {
             if (project.Displays.Length >= StageLimits.MaximumDisplays)
                 throw new BlackPyException(409,
@@ -123,7 +170,7 @@ namespace BlackThunder.BlackPy
             });
         });
 
-        public ProjectDefinition PlaceDisplay(DisplayPlacementRequest request) => EditDisplays((root, project) =>
+        public ProjectDefinition PlaceDisplay(DisplayPlacementRequest request) => EditList(Displays, (root, project) =>
         {
             var display = root["displays"]![FindDisplay(project, request.Name)]!;
             display["x"] = request.X;
@@ -134,25 +181,12 @@ namespace BlackThunder.BlackPy
         {
             var variable = request.Variable?.Trim();
             ProjectLoader.ValidateVariable(variable);
-            return EditDisplays((root, project) =>
+            return EditList(Displays, (root, project) =>
                 root["displays"]![FindDisplay(project, request.Name)]!["variable"] = variable);
         }
 
-        public ProjectDefinition RemoveDisplay(DisplayPlacementRequest request) => EditDisplays((root, project) =>
+        public ProjectDefinition RemoveDisplay(DisplayPlacementRequest request) => EditList(Displays, (root, project) =>
             root["displays"]!.AsArray().RemoveAt(FindDisplay(project, request.Name)));
-
-        private ProjectDefinition EditDisplays(Action<JsonNode, ProjectDefinition> change)
-        {
-            var edit = new Edit { ChangesDisplays = true };
-            var project = ProjectLoader.SaveDefinition(_directory, "점수판 설정", (root, current) =>
-            {
-                edit.Before = root["displays"]?.DeepClone();
-                change(root, current);
-                edit.After = root["displays"]?.DeepClone();
-            });
-            if (Text(edit.Before) != Text(edit.After)) Remember(edit);
-            return project;
-        }
 
         private static int FindDisplay(ProjectDefinition project, string name)
         {
@@ -173,10 +207,11 @@ namespace BlackThunder.BlackPy
             if (from.Count == 0) return null;
             var edit = from[^1];
 
-            var project = edit.ChangesDisplays ? ApplyDisplays(edit, forward) : Apply(edit, forward, root =>
+            var project = Apply(edit, forward, root =>
             {
-                if (edit.Target == null) return;
-                if (Text(Read(root, edit.Target)) != Text(forward ? edit.Before : edit.After)) throw Changed();
+                if (edit.Target != null && Text(Read(root, edit.Target)) != Text(forward ? edit.Before : edit.After)
+                    || edit.List != null && Text(root[edit.List]) != Text(forward ? edit.ListBefore : edit.ListAfter))
+                    throw Changed();
             });
 
             from.RemoveAt(from.Count - 1);
@@ -191,14 +226,18 @@ namespace BlackThunder.BlackPy
             if (_undo.Count > MaximumEdits) _undo.RemoveAt(0);
         }
 
-        private ProjectDefinition ApplyDisplays(Edit edit, bool forward) =>
-            ProjectLoader.SaveDefinition(_directory, "점수판 설정", (root, _) =>
+        private ProjectDefinition EditList(string list, Action<JsonNode, ProjectDefinition> change)
+        {
+            var edit = new Edit { List = list };
+            var project = ProjectLoader.SaveDefinition(_directory, "배치 설정", (root, current) =>
             {
-                if (Text(root["displays"]) != Text(forward ? edit.Before : edit.After)) throw Changed();
-                var displays = forward ? edit.After : edit.Before;
-                if (displays != null) root["displays"] = displays.DeepClone();
-                else root.AsObject().Remove("displays");
+                edit.ListBefore = root[list]?.DeepClone();
+                change(root, current);
+                edit.ListAfter = root[list]?.DeepClone();
             });
+            if (Text(edit.ListBefore) != Text(edit.ListAfter)) Remember(edit);
+            return project;
+        }
 
         // The picture moves first so the saved definition is checked against the folder it describes.
         private ProjectDefinition Apply(Edit edit, bool forward, Action<JsonNode> check)
@@ -219,12 +258,15 @@ namespace BlackThunder.BlackPy
 
             try
             {
-                if (edit.Target == null) return ProjectLoader.ReadDefinition(_directory);
+                if (edit.Target == null && edit.List == null) return ProjectLoader.ReadDefinition(_directory);
 
-                return ProjectLoader.SaveDefinition(_directory, "캐릭터의 처음 위치 설정", (root, _) =>
+                return ProjectLoader.SaveDefinition(_directory, "배치 설정", (root, _) =>
                 {
                     check(root);
-                    Write(root, edit.Target, forward ? edit.After : edit.Before);
+                    if (edit.Target != null) Write(root, edit.Target, forward ? edit.After : edit.Before);
+                    if (edit.List == null) return;
+                    if ((forward ? edit.ListAfter : edit.ListBefore) is JsonNode list) root[edit.List] = list.DeepClone();
+                    else root.AsObject().Remove(edit.List);
                 });
             }
             catch when (moved)
@@ -238,8 +280,9 @@ namespace BlackThunder.BlackPy
 
 
         // Placement values
-        private ProjectDefinition SavePlacement(Edit edit, ActorPlacementRequest request) =>
-            ProjectLoader.SaveDefinition(_directory, "캐릭터의 처음 위치 설정", (root, project) =>
+        private ProjectDefinition SavePlacement(
+            Edit edit, ActorPlacementRequest request, Action<JsonNode>? changeList = null) =>
+            ProjectLoader.SaveDefinition(_directory, "배치 설정", (root, project) =>
             {
                 RequireActor(project, request);
                 var registered = (root["actors"] as JsonArray)?.Count ?? 0;
@@ -251,6 +294,11 @@ namespace BlackThunder.BlackPy
                 placement["active"] = request.Active;
                 Write(root, edit.Target, placement);
                 edit.After = Read(root, edit.Target);
+                if (changeList == null) return;
+
+                edit.ListBefore = root[edit.List!]?.DeepClone();
+                changeList(root);
+                edit.ListAfter = root[edit.List!]?.DeepClone();
             });
 
         private static JsonNode? Read(JsonNode root, Target target)
@@ -298,6 +346,20 @@ namespace BlackThunder.BlackPy
                 && actors[target.RegisteredIndex] is JsonObject actor
                 && actor["name"]?.ToString() == target.Name) return actor;
             throw Changed();
+        }
+
+        // The place of a copy in the saved list, or null for the character itself.
+        private static int? FindCopy(ProjectDefinition project, ActorPlacementRequest request)
+        {
+            RequireActor(project, request);
+            return project.Actors[request.Index].Copy;
+        }
+
+        private static void RemoveCopy(JsonNode root, int copy)
+        {
+            var copies = root[Copies]!.AsArray();
+            copies.RemoveAt(copy);
+            if (copies.Count == 0) root.AsObject().Remove(Copies);
         }
 
         private static void RequireActor(ProjectDefinition project, ActorPlacementRequest request)

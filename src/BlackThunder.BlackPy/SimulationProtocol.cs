@@ -68,6 +68,7 @@ namespace BlackThunder.BlackPy
         public double MouseX { get; set; }
         public double MouseY { get; set; }
         public bool StopRequested { get; set; }
+        public bool Waiting { get; set; }
         public long KeyboardGeneration { get; set; }
         public long PointerGeneration { get; set; }
         public SimulationQueryResult[] Queries { get; set; } = Array.Empty<SimulationQueryResult>();

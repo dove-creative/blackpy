@@ -7,6 +7,13 @@ namespace BlackThunder.BlackPy
     public class PreparedRunRequest
     {
         public string? PreparationId { get; set; }
+        // Set by pages, which report the first drawn scene of a run. Other callers start at once.
+        public bool WaitForScreen { get; set; }
+    }
+
+    public class ScreenShownRequest
+    {
+        public string RunId { get; set; } = "";
     }
 
     public class ColorAssetDescriptor
