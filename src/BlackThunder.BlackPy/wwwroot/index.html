@@ -7,6 +7,13 @@
     <title>BlackPy · 나의 코드 무대</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="app.css">
+    <script>
+        // Runs before the first paint so a folded palette never flashes open.
+        try {
+            if (/(^|; )blackpy-palette=folded(;|$)/.test(document.cookie))
+                document.documentElement.classList.add("palette-folded");
+        } catch { /* Without cookies the palette simply starts open. */ }
+    </script>
     <script src="display.js" defer></script>
     <script src="characters.js" defer></script>
     <script src="scene.js" defer></script>
@@ -116,26 +123,32 @@
             </div>
             <aside class="panel palette-panel" aria-labelledby="palette-title">
                 <div class="palette-heading">
-                    <div><span class="eyebrow">PYTHON TOOLBOX</span><h2 id="palette-title">블록 모음</h2></div>
-                    <span class="copy-badge">클릭해서 복사</span>
-                </div>
-                <div class="palette-search">
-                    <svg viewBox="0 0 20 20" aria-hidden="true">
-                        <circle cx="8.5" cy="8.5" r="5.5"></circle><path d="m13 13 4.5 4.5"></path>
-                    </svg>
-                    <input id="palette-search" type="search" maxlength="40" placeholder="블록 검색 (예: 크기, 키 누름)"
-                           autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="블록 검색">
-                </div>
-                <div class="palette-workspace">
-                    <nav id="categories" class="categories" aria-label="명령 종류"></nav>
-                    <div class="card-area">
-                        <p id="category-description" class="category-description" role="status" aria-live="polite"></p>
-                        <div id="command-cards"></div>
+                    <div class="palette-name">
+                        <span class="eyebrow">PYTHON TOOLBOX</span><h2 id="palette-title">블록 모음</h2>
                     </div>
+                    <span class="copy-badge">클릭해서 복사</span>
+                    <button id="palette-toggle" class="palette-toggle" type="button" aria-expanded="true"
+                            aria-controls="palette-body" aria-label="블록 모음 접기"><span aria-hidden="true">&gt;</span></button>
                 </div>
-                <p id="copy-status" class="copy-status" role="status" aria-live="polite">
-                    코드 줄을 누르면 복사돼요.
-                </p>
+                <div id="palette-body">
+                    <div class="palette-search">
+                        <svg viewBox="0 0 20 20" aria-hidden="true">
+                            <circle cx="8.5" cy="8.5" r="5.5"></circle><path d="m13 13 4.5 4.5"></path>
+                        </svg>
+                        <input id="palette-search" type="search" maxlength="40" placeholder="블록 검색 (예: 크기, 키 누름)"
+                               autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="블록 검색">
+                    </div>
+                    <div class="palette-workspace">
+                        <nav id="categories" class="categories" aria-label="명령 종류"></nav>
+                        <div class="card-area">
+                            <p id="category-description" class="category-description" role="status" aria-live="polite"></p>
+                            <div id="command-cards"></div>
+                        </div>
+                    </div>
+                    <p id="copy-status" class="copy-status" role="status" aria-live="polite">
+                        코드 줄을 누르면 복사돼요.
+                    </p>
+                </div>
             </aside>
         </div>
     </main>

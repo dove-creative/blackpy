@@ -23,6 +23,7 @@
     const inputHint = document.getElementById("input-hint");
     const categories = document.getElementById("categories");
     const paletteSearch = document.getElementById("palette-search");
+    const paletteToggle = document.getElementById("palette-toggle");
     const cardArea = document.querySelector(".card-area");
     const commandCards = document.getElementById("command-cards");
     const categoryDescription = document.getElementById("category-description");
@@ -982,6 +983,21 @@
             width: window.BlackPyDisplay.width * board.scale, height: window.BlackPyDisplay.height * board.scale });
     }
 
+    function showPaletteToggle() {
+        const open = !document.documentElement.classList.contains("palette-folded");
+        paletteToggle.setAttribute("aria-expanded", String(open));
+        paletteToggle.setAttribute("aria-label", open ? "블록 모음 접기" : "블록 모음 펴기");
+    }
+
+    function togglePalette() {
+        const folded = document.documentElement.classList.toggle("palette-folded");
+        showPaletteToggle();
+        // Every run has its own port, which cookies ignore unlike the other browser storage.
+        try {
+            document.cookie = `blackpy-palette=${folded ? "folded" : "open"}; Max-Age=31536000; Path=/; SameSite=Strict`;
+        } catch { /* Folding works even when it cannot be remembered. */ }
+    }
+
     // Moving focus before the request lets the first key press reach the new run.
     startButton.addEventListener("click", () => {
         canvas.focus({ preventScroll: true });
@@ -992,6 +1008,7 @@
         canvas.focus({ preventScroll: true });
         void sendAction("restart");
     },);
+    paletteToggle.addEventListener("click", togglePalette);
     paletteSearch.addEventListener("input", () => {
         renderPalette();
         cardArea.scrollTop = 0;
@@ -1063,6 +1080,7 @@
 
     window.BlackPyDisplay.drawThumbnail(document.getElementById("display-sample-picture"),
         { name: "점수판", variable: "", text: "—" });
+    showPaletteToggle();
     resizeCanvas();
     renderPalette();
     updateControls();

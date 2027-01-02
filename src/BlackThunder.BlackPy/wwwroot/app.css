@@ -259,6 +259,24 @@ h2 { font-size: 20px; }
 .palette-heading { justify-content: space-between; gap: 8px; padding: 19px 20px 15px; }
 .eyebrow { display: block; font-size: 10px; font-weight: 700; letter-spacing: 1.6px; color: #809183; margin-bottom: 3px; }
 .copy-badge { background: #f0f5ed; border-radius: 16px; padding: 5px 10px; font-size: 12px; color: #617e63; }
+.palette-name { margin-right: auto; }
+.palette-toggle {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    color: #3c6155;
+    background: #fff;
+    font-weight: 700;
+    line-height: 1;
+}
+.palette-toggle:hover { background: #f0f5ed; }
+/* One sign points to where the palette goes: aside on wide screens, up or down when the panels are stacked. */
+.palette-toggle span { display: inline-block; }
+.palette-folded .palette-toggle span { transform: rotate(180deg); }
+.palette-folded #palette-body, .palette-folded .copy-badge { display: none; }
 .palette-search { position: relative; margin: 0 20px 15px; }
 .palette-search svg {
     position: absolute;
@@ -377,4 +395,25 @@ h2 { font-size: 20px; }
     .brand-mark { padding: 8px; }
     .run-status { width: 100%; margin: 2px 0 0; }
     .card-area { height: 460px; }
+}
+@media (max-width: 760px) {
+    .palette-toggle span { transform: rotate(-90deg); }
+    .palette-folded .palette-toggle span { transform: rotate(90deg); }
+    .palette-folded .palette-heading { padding-bottom: 19px; }
+}
+@media (min-width: 761px) {
+    .palette-folded .workspace { grid-template-columns: minmax(0, 1fr) 46px; }
+    .palette-folded .palette-panel { align-self: stretch; }
+    .palette-folded .palette-heading { justify-content: center; padding: 19px 0; }
+    .palette-folded .palette-name { display: none; }
+    /* The whole stage fits below the header, but stays at least as wide as beside an open palette. */
+    .palette-folded .stage-surface {
+        --open-width: calc((min(1540px, 100vw) - 86px) * 0.587 - 30px);
+        width: min(100% - 28px, (100vh - 32px) * 4 / 3, max((100vh - 260px) * 4 / 3, var(--open-width) * var(--growth, 1)));
+        margin: 0 auto;
+    }
+}
+/* In a low window the stage below the header could not grow, so it may use the height the header scrolls away from. */
+@media (min-width: 761px) and (max-height: 900px) {
+    .palette-folded .stage-surface { --growth: 1.2; }
 }

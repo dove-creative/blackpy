@@ -30,13 +30,22 @@ function eventTarget(extra = {}) {
     };
 }
 
-function browser({ clipboardError, definition = project, displayError = false, prepareAssets, actionResponse,
+function browser({ clipboardError, definition = project, displayError = false, folded = false, cookieError = false, prepareAssets, actionResponse,
     stateResponse = async () => ({ ok: true }) } = {}) {
     const elements = new Map();
     const requests = [];
     const copied = [];
+    const cookies = [];
     const captured = new Set();
-    const document = eventTarget({ hidden: false, activeElement: null });
+    const rootClasses = new Set(folded ? ["palette-folded"] : []);
+    const document = eventTarget({ hidden: false, activeElement: null, documentElement: { classList: {
+        contains: name => rootClasses.has(name),
+        toggle: name => !rootClasses.delete(name) && Boolean(rootClasses.add(name)),
+    } } });
+    Object.defineProperty(document, "cookie", { set(value) {
+        if (cookieError) throw new Error("SecurityError");
+        cookies.push(value);
+    } });
     const element = id => {
         if (!elements.has(id)) {
             const classes = new Set();
@@ -128,7 +137,7 @@ function browser({ clipboardError, definition = project, displayError = false, p
         data: JSON.stringify({ type: "snapshot", runId, status, scene, output, preparationId }),
     },);
     const inputs = () => requests.filter(request => request.url === "/api/input").map(request => request.body);
-    return { document, window, element, requests, state, inputs, copied, captured,
+    return { cookies, document, window, element, requests, state, inputs, copied, captured,
         disconnect: () => socket.emit("close"), connect: () => socket.emit("open"),
         announcements, announce: () => channel.emit("message", { data: "connected" }),
         closeRequests: () => closeRequests, };
@@ -768,4 +777,26 @@ test("the sample makes scoreboards that move, open on a press, and leave with De
     app.window.emit("pointerup", pointer(0, 0));
     await settle();
     assert.equal(edits().length, before);
+});
+
+test("the palette folds, keeps its focus, and remembers its state without depending on cookies", async () => {
+    const app = browser();
+    app.state("one");
+    const toggle = app.element("palette-toggle");
+    const shown = () => [toggle["aria-expanded"], toggle["aria-label"]];
+    assert.deepEqual(shown(), ["true", "블록 모음 접기"]);
+    toggle.focus();
+    toggle.emit("click");
+    assert.deepEqual(shown(), ["false", "블록 모음 펴기"]);
+    assert.equal(app.document.activeElement, toggle);
+    assert.match(app.cookies[0], /^blackpy-palette=folded; Max-Age=31536000; Path=\/; SameSite=Strict$/);
+    toggle.emit("click");
+    assert.deepEqual(shown(), ["true", "블록 모음 접기"]);
+    assert.match(app.cookies[1], /^blackpy-palette=open;/);
+    assert.ok(!app.requests.some(request => request.url === "/api/stop"));
+
+    assert.equal(browser({ folded: true }).element("palette-toggle")["aria-expanded"], "false");
+    const blocked = browser({ cookieError: true });
+    blocked.element("palette-toggle").emit("click");
+    assert.equal(blocked.element("palette-toggle")["aria-expanded"], "false");
 });
