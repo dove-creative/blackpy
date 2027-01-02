@@ -147,6 +147,9 @@ namespace BlackThunder.BlackPy
         public Task<ProjectDefinition> PlaceActorAsync(ActorPlacementRequest request) =>
             EditLayoutAsync("중지한 뒤 캐릭터를 옮겨 주세요.", () => _layout.Place(request));
 
+        public Task<ProjectDefinition> AddCopyAsync(ActorPlacementRequest request) =>
+            EditLayoutAsync("중지한 뒤 캐릭터를 놓아 주세요.", () => _layout.AddCopy(request));
+
         public Task<ProjectDefinition> RemoveActorAsync(ActorPlacementRequest request) =>
             EditLayoutAsync("중지한 뒤 캐릭터를 지워 주세요.", () => _layout.Remove(request));
 
@@ -276,6 +279,22 @@ namespace BlackThunder.BlackPy
             _restartPreparation = null;
             return BeginStop();
         });
+
+        /// <summary>Ends a run and its last scene, so every page shows where the characters start.</summary>
+        public async Task<StateMessage> ResetAsync()
+        {
+            await StopAsync();
+            return await DispatchAsync(() =>
+            {
+                // Another page may have started a new run in between.
+                if (_process != null || _restartWaiter != null) return Snapshot();
+                ForgetPreparedProject();
+                _scene.Clear();
+                _status = "ready";
+                _error = null;
+                return Snapshot();
+            });
+        }
 
         public async Task<StateMessage> RestartAsync(string? preparationId = null, bool waitForScreen = false)
         {

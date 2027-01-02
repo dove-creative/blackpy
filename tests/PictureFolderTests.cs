@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -329,6 +330,98 @@ namespace BlackThunder.BlackPy.Tests
             File.WriteAllBytes(picture, Svg(30, 10));
             Assert.Throws<BlackPyException>(() => layout.Undo());
             Assert.That(File.ReadAllBytes(picture), Is.EqualTo(Svg(30, 10)));
+        }
+
+        [Test]
+        public void CopiesFollowTheirCharacterAndUndoToTheSameFile()
+        {
+            using var project = new ProjectTestDirectory();
+            var filename = Path.Combine(project.Path, "project.json");
+            var layout = new LayoutEditor(project.Path);
+            layout.AddPicture("벌.svg", Svg(20, 10), 10, 20, false);
+            File.WriteAllText(Path.Combine(project.Path, "벌.py"), "# 학생 코드\n");
+            string State() => string.Join(";", ProjectLoader.ReadDefinition(project.Path).Actors
+                .Select(actor => $"{actor.Name},{actor.X},{actor.Y},{actor.Active},{actor.Copy}"));
+
+            var files = new List<string> { File.ReadAllText(filename) };
+            var states = new List<string> { State() };
+            void Do(Func<ProjectDefinition> edit) { edit(); files.Add(File.ReadAllText(filename)); states.Add(State()); }
+            static ActorPlacementRequest Bee(int index, double x = 0, bool active = true) =>
+                new() { Index = index, Name = "벌", X = x, Active = active };
+
+            Do(() => layout.AddCopy(Bee(0, 100)));
+            Do(() => layout.AddCopy(Bee(0, 200)));
+            Do(() => layout.AddCopy(Bee(0, 300)));
+            Assert.That(states[^1], Is.EqualTo(
+                "고양이,0,0,True,;벌,10,20,False,;벌,100,0,True,0;벌,200,0,True,1;벌,300,0,True,2"));
+            var copy = ProjectLoader.ReadSnapshot(project.Path);
+            Assert.That((copy.Project.Actors[4].Image, copy.Project.Actors[4].Width, copy.Project.Actors[4].Trigger),
+                Is.EqualTo(("그림/벌.svg", (double?)64, true)));
+            Assert.That(copy.Sources[5], Is.SameAs(copy.Sources[2]));
+
+            Do(() => layout.Place(Bee(3, 250)));
+            Do(() => layout.Remove(Bee(2)));
+            Assert.That(states[^1], Is.EqualTo("고양이,0,0,True,;벌,10,20,False,;벌,250,0,True,0;벌,300,0,True,1"));
+            Assert.That(Assert.Throws<BlackPyException>(() => layout.Place(Bee(2, 0, false)))!.StatusCode, Is.EqualTo(409));
+
+            // A copy inherits the place of the removed original, and only the last one sets the picture aside.
+            Do(() => layout.Remove(Bee(1)));
+            Assert.That(states[^1], Is.EqualTo("고양이,0,0,True,;벌,250,0,True,;벌,300,0,True,0"));
+            Do(() => layout.Remove(Bee(2)));
+            Assert.That(files[^1], Does.Not.Contain("copies"));
+            Assert.That(File.Exists(Path.Combine(project.Path, "그림", "벌.svg")), Is.True);
+            Do(() => layout.Remove(Bee(1)));
+            Assert.That(File.Exists(Path.Combine(project.Path, "그림", "벌.svg")), Is.False);
+            Assert.That(File.ReadAllText(Path.Combine(project.Path, "벌.py")), Is.EqualTo("# 학생 코드\n"));
+
+            for (int round = 0; round < 2; round++)
+            {
+                for (int i = files.Count - 2; i >= 0; i--)
+                {
+                    layout.Undo();
+                    Assert.That((File.ReadAllText(filename), State()), Is.EqualTo((files[i], states[i])));
+                }
+                for (int i = 1; i < files.Count; i++)
+                {
+                    layout.Redo();
+                    Assert.That((File.ReadAllText(filename), State()), Is.EqualTo((files[i], states[i])));
+                }
+            }
+        }
+
+        [Test]
+        public void CopiesWaitForAMissingCharacterAndStopAtTheLimit()
+        {
+            using var project = new ProjectTestDirectory();
+            var layout = new LayoutEditor(project.Path);
+            project.Definition.Copies = new[]
+            {
+                new PlacedCopy { Name = "벌", X = 5 }, new PlacedCopy { Name = "고양이", X = 6 },
+            };
+            project.SaveDefinition();
+            var before = File.ReadAllText(Path.Combine(project.Path, "project.json"));
+            var actors = ProjectLoader.ReadDefinition(project.Path).Actors;
+            Assert.That(actors.Select(actor => (actor.Name, actor.X, actor.Copy)),
+                Is.EqualTo(new[] { ("고양이", 0.0, (int?)null), ("고양이", 6.0, 1) }));
+            Assert.That(File.ReadAllText(Path.Combine(project.Path, "project.json")), Is.EqualTo(before));
+            layout.Remove(new ActorPlacementRequest { Index = 1, Name = "고양이" });
+            AddPicture(project, "벌.svg", 10, 10);
+            Assert.That(ProjectLoader.ReadDefinition(project.Path).Actors.Select(actor => (actor.Name, actor.Copy)),
+                Is.EqualTo(new[] { ("고양이", (int?)null), ("벌", null), ("벌", 0) }));
+
+            // A prepared character passes its place on, but never leaves the project.
+            layout.AddCopy(new ActorPlacementRequest { Name = "고양이", X = 70 });
+            Assert.That(layout.Remove(new ActorPlacementRequest { Name = "고양이" }).Actors[0].X, Is.EqualTo(70));
+            Assert.Throws<BlackPyException>(() => layout.Remove(new ActorPlacementRequest { Name = "고양이" }));
+
+            project.Definition.Copies = Enumerable.Range(0, 255).Select(_ => new PlacedCopy { Name = "고양이" }).ToArray();
+            File.Delete(Path.Combine(project.Path, "그림", "벌.svg"));
+            project.SaveDefinition();
+            Assert.That(ProjectLoader.ReadDefinition(project.Path).Actors.Length, Is.EqualTo(256));
+            Assert.That(Assert.Throws<BlackPyException>(() =>
+                layout.AddCopy(new ActorPlacementRequest { Name = "고양이" }))!.Message, Does.Contain("256개까지"));
+            Assert.That(Assert.Throws<BlackPyException>(() =>
+                layout.AddCopy(new ActorPlacementRequest { Name = "없음" }))!.StatusCode, Is.EqualTo(409));
         }
 
         private static byte[] Svg(int width, int height) => Encoding.UTF8.GetBytes(

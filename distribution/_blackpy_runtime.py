@@ -961,7 +961,7 @@ class ProjectRuntime:
             detail = "" if tag is None else f" (태그 '{tag}')"
             raise ValueError(f"'{name}' 이름의 객체가 없어요.{detail}")
         originals = [obj for obj in matches if not obj.is_clone]
-        candidates = originals or matches
+        candidates = [obj for obj in originals if not obj.is_placed] or originals or matches
         if len(candidates) != 1:
             raise ValueError(f"'{name}' 객체가 여러 개예요. 다른 태그로 구분하거나 복제하기()로 받은 객체를 써 주세요.")
         return candidates[0]

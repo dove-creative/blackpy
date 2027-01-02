@@ -44,6 +44,8 @@
             <button id="start-button" class="button button-primary" type="button" disabled>▶ 시작</button>
             <button id="stop-button" class="button button-stop" type="button" disabled>■ 중지</button>
             <button id="restart-button" class="button button-secondary" type="button" disabled>↻ 다시 시작</button>
+            <button id="reset-button" class="button button-secondary" type="button"
+                    title="무대를 시작 전 배치로 돌려요. 코드와 배치는 바뀌지 않아요." disabled>⇤ 처음으로</button>
             <p id="run-status" class="run-status" role="status" aria-live="polite">준비 중이에요</p>
         </section>
         <div class="workspace">
@@ -62,7 +64,6 @@
                     <section id="picture-tray" class="picture-tray" aria-labelledby="tray-title">
                         <div class="tray-heading">
                             <h3 id="tray-title">재료</h3>
-                            <button id="layout-button" class="layout-button" type="button" hidden>처음 배치 보기</button>
                         </div>
                         <div class="tray-content">
                             <div class="tray-samples">
@@ -126,28 +127,45 @@
                     <div class="palette-name">
                         <span class="eyebrow">PYTHON TOOLBOX</span><h2 id="palette-title">블록 모음</h2>
                     </div>
-                    <span class="copy-badge">클릭해서 복사</span>
+                    <span id="palette-badge" class="copy-badge">클릭해서 복사</span>
                     <button id="palette-toggle" class="palette-toggle" type="button" aria-expanded="true"
                             aria-controls="palette-body" aria-label="블록 모음 접기"><span aria-hidden="true">&gt;</span></button>
                 </div>
                 <div id="palette-body">
-                    <div class="palette-search">
-                        <svg viewBox="0 0 20 20" aria-hidden="true">
-                            <circle cx="8.5" cy="8.5" r="5.5"></circle><path d="m13 13 4.5 4.5"></path>
-                        </svg>
-                        <input id="palette-search" type="search" maxlength="40" placeholder="블록 검색 (예: 크기, 키 누름)"
-                               autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="블록 검색">
+                    <div class="palette-tabs" role="tablist" aria-label="오른쪽 창">
+                        <button id="blocks-tab" class="palette-tab" type="button" role="tab"
+                                aria-controls="blocks-panel" aria-selected="true">블록</button>
+                        <button id="resources-tab" class="palette-tab" type="button" role="tab"
+                                aria-controls="resources-panel" aria-selected="false" tabindex="-1">리소스</button>
                     </div>
-                    <div class="palette-workspace">
-                        <nav id="categories" class="categories" aria-label="명령 종류"></nav>
-                        <div class="card-area">
-                            <p id="category-description" class="category-description" role="status" aria-live="polite"></p>
-                            <div id="command-cards"></div>
+                    <div id="blocks-panel" role="tabpanel" aria-labelledby="blocks-tab">
+                        <div class="palette-search">
+                            <svg viewBox="0 0 20 20" aria-hidden="true">
+                                <circle cx="8.5" cy="8.5" r="5.5"></circle><path d="m13 13 4.5 4.5"></path>
+                            </svg>
+                            <input id="palette-search" type="search" maxlength="40" placeholder="블록 검색 (예: 크기, 키 누름)"
+                                   autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="블록 검색">
                         </div>
+                        <div class="palette-workspace">
+                            <nav id="categories" class="categories" aria-label="명령 종류"></nav>
+                            <div class="card-area">
+                                <p id="category-description" class="category-description" role="status" aria-live="polite"></p>
+                                <div id="command-cards"></div>
+                            </div>
+                        </div>
+                        <p id="copy-status" class="copy-status" role="status" aria-live="polite">
+                            코드 줄을 누르면 복사돼요.
+                        </p>
                     </div>
-                    <p id="copy-status" class="copy-status" role="status" aria-live="polite">
-                        코드 줄을 누르면 복사돼요.
-                    </p>
+                    <div id="resources-panel" class="resources-panel" role="tabpanel" aria-labelledby="resources-tab" hidden>
+                        <p id="resources-help" class="resources-help">
+                            무대로 끌어 놓을 때마다 하나씩 더 생겨요. 이름과 파이썬 파일은 함께 써요.
+                        </p>
+                        <div id="resource-items" class="resource-items"></div>
+                        <p id="resources-empty" class="resources-help" hidden>
+                            아직 캐릭터가 없어요. 그림 파일을 무대나 재료 칸에 끌어 놓아요.
+                        </p>
+                    </div>
                 </div>
             </aside>
         </div>

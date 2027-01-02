@@ -19,6 +19,7 @@
     const startButton = document.getElementById("start-button");
     const stopButton = document.getElementById("stop-button");
     const restartButton = document.getElementById("restart-button");
+    const resetButton = document.getElementById("reset-button");
     const sceneMessage = document.getElementById("scene-message");
     const inputHint = document.getElementById("input-hint");
     const categories = document.getElementById("categories");
@@ -112,7 +113,6 @@
         consoleArea.scrollTop = consoleArea.scrollHeight;
     });
 
-    const layoutButton = document.getElementById("layout-button");
     const layout = new window.BlackPyLayout.StageLayout({
         stage: canvas,
         tray: document.getElementById("picture-tray"),
@@ -120,6 +120,10 @@
         empty: document.getElementById("tray-empty"),
         ghost: document.getElementById("drag-ghost"),
         sample: document.getElementById("display-sample"),
+        resources: document.getElementById("resources-panel"),
+        resourceItems: document.getElementById("resource-items"),
+        resourcesHelp: document.getElementById("resources-help"),
+        resourcesEmpty: document.getElementById("resources-empty"),
     }, {
         ready: canArrange,
         sprites: () => window.BlackPyPalette.previewScene(project).sprites,
@@ -128,6 +132,10 @@
         addPicture: (file, request) => changeLayout("/api/pictures?" + new URLSearchParams({
             name: file.name.normalize("NFC"), x: request.x, y: request.y, active: request.active,
         }), "application/octet-stream", file),
+        addCopy: async (name, position) => {
+            await changeLayout("/api/layout/copy", "application/json", JSON.stringify({ name, ...position }));
+            select(`actor-${project.actors.length}`);
+        },
         addDisplay: async position => {
             await changeLayout("/api/layout/display", "application/json", JSON.stringify(position));
             const added = window.BlackPyPalette.previewScene(project).displays.at(-1);
@@ -149,7 +157,7 @@
 
     const cards = new window.BlackPyCards.InstanceCards(
         document.getElementById("instance-cards"), document.getElementById("instance-area"), {
-            sprites: () => visibleScene().sprites,
+            sprites: () => visibleScene().sprites.filter(sprite => sprite.id !== window.BlackPyLayout.placingId),
             run: () => layoutVisible() ? null : state.runId,
             selected: () => selectedId,
             select,
@@ -173,8 +181,10 @@
 
     // Characters are counted again after every edit, so the choice follows its name.
     function keepSelection(previous) {
-        const index = previous ? project.actors.findIndex((actor, order) =>
-            actor.name === previous.label && (previous.repeated ? `actor-${order + 1}` === selectedId : true)) : -1;
+        // Objects of one name cannot be told apart once their number changes.
+        const index = !previous || previous.repeated && previous.total !== project.actors.length ? -1
+            : project.actors.findIndex((actor, order) => actor.name === previous.label
+                && (previous.repeated ? `actor-${order + 1}` === selectedId : true));
         if (!selectedDisplay()) selectedId = index < 0 ? null : `actor-${index + 1}`;
     }
 
@@ -186,7 +196,7 @@
     function selectedActor() {
         const sprites = window.BlackPyPalette.previewScene(project).sprites;
         const sprite = sprites.find(item => item.id === selectedId);
-        return sprite && { index: sprites.indexOf(sprite), label: sprite.label,
+        return sprite && { index: sprites.indexOf(sprite), label: sprite.label, total: sprites.length,
             repeated: sprites.filter(item => item.label === sprite.label).length > 1 };
     }
 
@@ -273,7 +283,6 @@
         const pictures = (project?.actors || []).map(actor =>
             [actor.name, actor.active !== false, actor.image, projectImages.get(actor.image)?.url]);
         layout.render(JSON.stringify([pictures, selectedId]), state.status === "running");
-        layoutButton.hidden = !canArrange() || showingLayout || !state.scene?.active;
     }
 
     function visibleScene() {
@@ -539,6 +548,7 @@
         startButton.disabled = !available || state.status === "running";
         stopButton.disabled = !available || state.status !== "running";
         restartButton.disabled = !available;
+        resetButton.disabled = !available || state.status !== "running" && layoutVisible();
         connectionStatus.classList.toggle("connected", connected && receivedSnapshot);
         connectionStatus.classList.toggle("disconnected", !connected && reconnectAttempts > 0);
         let connectionText = connected && receivedSnapshot ? "연결됐어요" : "연결 중";
@@ -606,7 +616,7 @@
             ? (focused ? "무대에 입력하고 있어요. 마우스나 키보드로 놀아요."
                 : "무대를 누른 뒤 마우스나 키보드로 놀아요.")
             : (state.scene?.active && !showingLayout
-                ? "캐릭터를 옮기려면 ‘처음 배치 보기’를 눌러요. 코드를 바꾼 뒤 다시 시작해요."
+                ? "캐릭터를 옮기려면 ‘처음으로’를 눌러요. 코드를 바꾼 뒤 다시 시작해요."
                 : "");
     }
 
@@ -895,7 +905,7 @@
 
         try {
             let requestBody;
-            if (action !== "stop") {
+            if (action === "run" || action === "restart") {
                 progressNotice = "그림을 불러오는 중입니다.";
                 updateControls();
                 preparedAssets?.dispose();
@@ -1040,6 +1050,34 @@
             reportFirstScene();
     }
 
+    const paletteTabs = [
+        { tab: document.getElementById("blocks-tab"), panel: document.getElementById("blocks-panel"),
+            title: "블록 모음", badge: "클릭해서 복사" },
+        { tab: document.getElementById("resources-tab"), panel: document.getElementById("resources-panel"),
+            title: "리소스", badge: "끌어서 놓기" },
+    ];
+
+    function showPaletteTab(selected) {
+        for (const { tab, panel } of paletteTabs) {
+            const shown = tab === selected.tab;
+            tab.setAttribute("aria-selected", String(shown));
+            tab.tabIndex = shown ? 0 : -1;
+            panel.hidden = !shown;
+        }
+        document.getElementById("palette-title").textContent = selected.title;
+        document.getElementById("palette-badge").textContent = selected.badge;
+    }
+
+    function movePaletteTab(event) {
+        const current = paletteTabs.findIndex(({ tab }) => tab === event.target);
+        const next = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: paletteTabs.length - 1 }[event.key];
+        if (current < 0 || next === undefined) return;
+        event.preventDefault();
+        const selected = paletteTabs[(next + paletteTabs.length) % paletteTabs.length];
+        showPaletteTab(selected);
+        selected.tab.focus();
+    }
+
     function showPaletteToggle() {
         const open = !document.documentElement.classList.contains("palette-folded");
         paletteToggle.setAttribute("aria-expanded", String(open));
@@ -1061,17 +1099,21 @@
         void sendAction("run");
     },);
     stopButton.addEventListener("click", () => sendAction("stop"));
+    resetButton.addEventListener("click", () => sendAction("reset"));
     restartButton.addEventListener("click", () => {
         canvas.focus({ preventScroll: true });
         void sendAction("restart");
     },);
     paletteToggle.addEventListener("click", togglePalette);
+    for (const item of paletteTabs) {
+        item.tab.addEventListener("click", () => showPaletteTab(item));
+        item.tab.addEventListener("keydown", movePaletteTab);
+    }
     paletteSearch.addEventListener("input", () => {
         renderPalette();
         cardArea.scrollTop = 0;
     });
     canvas.addEventListener("pointerdown", pressPointer);
-    layoutButton.addEventListener("click", showLayout);
     window.addEventListener("pointermove", event => layout.move(event));
     window.addEventListener("pointerup", event => layout.release(event));
     window.addEventListener("pointercancel", () => layout.cancel());

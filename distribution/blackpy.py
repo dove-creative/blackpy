@@ -74,6 +74,8 @@ class ScriptObject:
         self.runtime = runtime
         self.is_background = is_background
         self.is_clone = False
+        # 웹에서 더 놓은 객체는 시작부터 있지만, 이름으로 찾을 때는 원래 캐릭터가 먼저이다.
+        self.is_placed = specification.get("copy") is not None
         self.id = "background" if is_background else f"actor-{index}"
         self._name = "배경" if is_background else specification["name"]
         self._tag = ""

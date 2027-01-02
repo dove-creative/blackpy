@@ -18,6 +18,9 @@ namespace BlackThunder.BlackPy
         // Where the characters made from the picture folder start. Resolved into Actors when loaded.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Dictionary<string, PicturePlacement>? Pictures { get; set; }
+        // More objects of characters that exist above. Resolved into the end of Actors when loaded.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public PlacedCopy[]? Copies { get; set; }
     }
 
     public class PicturePlacement
@@ -25,6 +28,13 @@ namespace BlackThunder.BlackPy
         public double X { get; set; }
         public double Y { get; set; }
         public bool Active { get; set; } = true;
+    }
+
+    public class PlacedCopy
+    {
+        public string Name { get; set; } = "";
+        public double X { get; set; }
+        public double Y { get; set; }
     }
 
     public class BackgroundDefinition
@@ -54,6 +64,9 @@ namespace BlackThunder.BlackPy
         public bool Trigger { get; set; }
         public double Mass { get; set; } = 1;
         public double Gravity { get; set; } = 1;
+        // The position in the copy list, or null for the character itself.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? Copy { get; set; }
         // The box at scale 1. The size of Kind applies when omitted.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public double? Width { get; set; }
@@ -63,6 +76,13 @@ namespace BlackThunder.BlackPy
         public string? Image { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public CostumeDefinition[]? Costumes { get; set; }
+
+        public ActorDefinition Placed(int copy, double x, double y)
+        {
+            var actor = (ActorDefinition)MemberwiseClone();
+            (actor.Copy, actor.X, actor.Y, actor.Active) = (copy, x, y, true);
+            return actor;
+        }
     }
 
     public class CostumeDefinition
@@ -192,7 +212,9 @@ namespace BlackThunder.BlackPy
         private static ProjectDefinition Complete(string directory, ProjectDefinition? project)
         {
             Validate(project);
-            var added = PictureFolder.Apply(directory, project!);
+            foreach (ActorDefinition actor in project!.Actors) actor.Copy = null;
+            var added = PictureFolder.Apply(directory, project);
+            ApplyCopies(project);
             Validate(project);
             ValidateImages(directory, project!);
             PictureFolder.CreateScripts(directory, added);
@@ -325,6 +347,22 @@ namespace BlackThunder.BlackPy
             return filename;
         }
 
+        // A copy whose character is gone waits in the file, so bringing the picture back brings it back too.
+        private static void ApplyCopies(ProjectDefinition project)
+        {
+            var copies = project.Copies ?? Array.Empty<PlacedCopy>();
+            project.Copies = null;
+            var actors = new List<ActorDefinition>(project.Actors);
+
+            for (int i = 0; i < copies.Length; i++)
+            {
+                var original = Array.Find(project.Actors, actor => actor.Name == copies[i].Name);
+                if (original != null) actors.Add(original.Placed(i, copies[i].X, copies[i].Y));
+            }
+
+            project.Actors = actors.ToArray();
+        }
+
         public static ProjectSnapshot ReadSnapshot(string directory)
         {
             var project = ReadDefinition(directory);
@@ -384,6 +422,10 @@ namespace BlackThunder.BlackPy
                 if (!double.IsFinite(actor.Speed) || actor.Speed <= 0)
                     throw Invalid("속도 배율에는 0보다 큰 유한한 숫자를 넣어 주세요.");
             }
+
+            foreach (var copy in project.Copies ?? Array.Empty<PlacedCopy>())
+                if (copy == null || string.IsNullOrWhiteSpace(copy.Name))
+                    throw Invalid("더 놓은 캐릭터의 목록에는 이름과 위치가 필요합니다.");
 
             if (project.Displays == null || project.Displays.Length > StageLimits.MaximumDisplays)
                 throw Invalid("디스플레이는 최대 64개까지 넣을 수 있습니다.");

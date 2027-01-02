@@ -648,23 +648,28 @@ test("dragging moves a character, sends it to the tray, and takes one out", asyn
     assert.deepEqual(layouts()[2], { index: 1, name: "벌", x: -120, y: 60, active: true });
 });
 
-test("a finished scene stays until the layout button, and a running stage cannot be arranged", async () => {
+test("a finished scene stays until the reset button, and a running stage cannot be arranged", async () => {
     const app = arranging();
     const scene = { active: true, sprites: [] };
     app.state("one", "running", scene);
     await setImmediate();
-    const button = app.element("layout-button");
+    const button = app.element("reset-button");
     assert.match(app.element("input-hint").textContent, /^무대를 누른 뒤/);
     app.element("stage").emit("pointerdown", pointer(0, 0));
     app.window.emit("pointerup", pointer(100, 0));
-    assert.equal(button.hidden, true);
+    assert.equal(button.disabled, false);
     app.state("one", "completed", scene);
-    assert.equal(button.hidden, false);
+    assert.equal(button.disabled, false);
     app.element("stage").emit("pointerdown", pointer(0, 0));
     app.window.emit("pointerup", pointer(100, 0));
-    assert.match(app.element("input-hint").textContent, /처음 배치 보기/);
+    assert.match(app.element("input-hint").textContent, /처음으로/);
     button.emit("click");
-    assert.equal(button.hidden, true);
+    await setImmediate();
+    assert.ok(app.requests.some(request => request.url === "/api/reset"));
+    assert.ok(!app.requests.some(request => request.url === "/api/color-assets/prepare"));
+    app.state("one", "ready");
+    await setImmediate();
+    assert.equal(button.disabled, true);
     assert.equal(app.element("input-hint").textContent, "");
     assert.ok(!app.requests.some(request => request.url === "/api/layout"));
     app.element("stage").emit("pointerdown", pointer(0, 0));
@@ -851,4 +856,48 @@ test("delayed states are skipped up to the latest one while the console is kept"
     await pause(20);
     assert.equal(app.element("scene-message").textContent, "장면 9");
     assert.equal(app.element("output-placeholder").hidden, true);
+});
+
+test("the resource tab lists each character once and places more objects of it", async () => {
+    const definition = structuredClone(pictures);
+    definition.actors.push({ ...definition.actors[1], active: true, copy: 0, x: 200 });
+    const app = arranging({ definition });
+    app.state(null, "ready");
+    await setImmediate();
+    const blocks = app.element("blocks-tab"), resources = app.element("resources-tab");
+    blocks.emit("keydown", { key: "ArrowRight", target: blocks });
+    assert.equal(app.document.activeElement, resources);
+    assert.deepEqual([resources["aria-selected"], resources.tabIndex, blocks.tabIndex], ["true", 0, -1]);
+    assert.deepEqual([app.element("blocks-panel").hidden, app.element("resources-panel").hidden], [true, false]);
+    assert.equal(app.element("palette-title").textContent, "리소스");
+
+    const items = () => app.element("resource-items").children;
+    assert.deepEqual(Array.from(items(), item => item.children.slice(1).map(span => span.textContent)),
+        [["비행기", "무대에 1개"], ["벌", "무대에 1개"]]);
+    const edits = () => app.requests.filter(request => request.url.startsWith("/api/layout"))
+        .map(request => [request.url, request.body]);
+    const settle = async () => { for (let i = 0; i < 20; i++) await setImmediate(); };
+    const outside = { ...pointer(0, 0), clientX: 900 };
+
+    items()[1].emit("pointerdown", outside);
+    app.window.emit("pointerup", { ...outside, clientX: 950 });
+    await settle();
+    assert.equal(edits().length, 0);
+    items()[1].emit("pointerdown", outside);
+    app.window.emit("pointerup", pointer(-60, 40));
+    await settle();
+    items()[0].emit("click", { detail: 0 });
+    await settle();
+    assert.deepEqual(edits(), [["/api/layout/copy", { name: "벌", x: -60, y: 40 }],
+        ["/api/layout/copy", { name: "비행기", x: 0, y: 0 }]]);
+
+    // A placed copy returns to its place instead of entering the tray.
+    app.element("stage").emit("pointerdown", pointer(200, 0));
+    app.window.emit("pointerup", { ...pointer(0, 0), clientY: 350 });
+    await settle();
+    assert.equal(edits().length, 2);
+    assert.match(app.element("notice-message").textContent, /재료 칸에 넣을 수 없어요/);
+    app.window.emit("keydown", { code: "Delete", target: {} });
+    await settle();
+    assert.deepEqual(edits().pop(), ["/api/layout/remove", { index: 2, name: "벌" }]);
 });

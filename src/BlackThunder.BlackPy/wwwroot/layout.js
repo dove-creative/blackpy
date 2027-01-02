@@ -23,6 +23,8 @@
         return -1;
     }
 
+    // Stands for an object that is still being dragged out of the resources.
+    const placingId = "placing";
     const displayId = display => `display:${display.name}`;
     // Looks like the scoreboard the executor will add.
     const newDisplay = Object.freeze({ name: "점수판", variable: "", text: "—", x: 0, y: 0, scale: 0.8 });
@@ -38,7 +40,7 @@
     /**
      * The host supplies the project view: ready(), sprites(), point(event), place(request), addPicture(file, request),
      * showLayout(), redraw(), notify(message), selected(), select(id) and thumbnail(canvas, sprite).
-     * For scoreboards it supplies addDisplay(position), placeDisplay(name, position), openDisplay(display)
+     * For more objects of a character it supplies addCopy(name, position). For scoreboards it supplies addDisplay(position), placeDisplay(name, position), openDisplay(display)
      * and displayThumbnail(canvas, display).
      */
     class StageLayout {
@@ -65,6 +67,8 @@
         preview(sprites) {
             const drag = this.drag;
             if (!drag?.moved || drag.display) return sprites;
+            if (drag.adds) return drag.onStage
+                ? [...sprites, { ...drag.sprite, ...drag.position, id: placingId, active: true, visible: true }] : sprites;
             return sprites.map((sprite, index) => index !== drag.index ? sprite : {
                 ...sprite, ...drag.position, active: drag.onStage, visible: drag.onStage && drag.shown,
             });
@@ -78,8 +82,9 @@
         }
 
         render(signature, disabled) {
-            const { tray, items, empty } = this.elements;
+            const { tray, items, empty, resources, resourceItems, resourcesHelp, resourcesEmpty } = this.elements;
             tray.classList.toggle("is-disabled", disabled);
+            resources.classList.toggle("is-disabled", disabled);
             // Rebuilding the list would drop the pointer capture of the item being dragged.
             if (this.drag || this.rendered === signature) return;
             this.rendered = signature;
@@ -87,20 +92,57 @@
                 .filter(({ sprite }) => sprite.active === false);
             empty.hidden = waiting.length > 0;
             items.replaceChildren(...waiting.map(({ sprite, index }) => this.createItem(sprite, index)));
+
+            const characters = new Map();
+            for (const sprite of this.host.sprites()) {
+                if (!characters.has(sprite.label)) characters.set(sprite.label, { sprite, count: 0 });
+                if (sprite.active !== false) characters.get(sprite.label).count++;
+            }
+            resourceItems.replaceChildren(...[...characters.values()].map(({ sprite, count }) =>
+                this.createResource(sprite, count)));
+            resourcesHelp.hidden = characters.size === 0;
+            resourcesEmpty.hidden = characters.size > 0;
         }
 
-        createItem(sprite, index) {
+        createResource(sprite, count) {
+            const button = this.createCard(sprite, `${sprite.label}, 무대에 ${count}개. 누르면 무대 가운데에 하나 더 놓아요.`);
+            const amount = document.createElement("span");
+            amount.className = "resource-count";
+            amount.textContent = `무대에 ${count}개`;
+            button.append(amount);
+            button.addEventListener("pointerdown", event => {
+                if (event.button !== 0 || !this.host.ready()) return;
+                event.preventDefault();
+                this.host.showLayout();
+                this.hold(event, button, { x: 0, y: 0 }, {
+                    sprite, adds: true, onStage: false, position: { x: 0, y: 0 },
+                });
+            });
+            button.addEventListener("click", event => {
+                if (event.detail !== 0 || !this.host.ready()) return;
+                this.host.showLayout();
+                void this.finish(() => this.host.addCopy(sprite.label, { x: 0, y: 0 }));
+            });
+            return button;
+        }
+
+        createCard(sprite, description) {
             const button = document.createElement("button");
             button.type = "button";
             button.className = "tray-item";
-            button.setAttribute("aria-pressed", String(sprite.id === this.host.selected()));
-            button.setAttribute("aria-label", `${sprite.label}, 숨겨 둔 재료. 누르면 무대에 꺼내요.`);
+            button.setAttribute("aria-label", description);
             const picture = document.createElement("canvas");
             picture.width = picture.height = 96;
             this.host.thumbnail(picture, sprite);
             const label = document.createElement("span");
             label.textContent = sprite.label;
             button.append(picture, label);
+            return button;
+        }
+
+        createItem(sprite, index) {
+            const button = this.createCard(sprite, `${sprite.label}, 숨겨 둔 재료. 누르면 무대에 꺼내요.`);
+            button.setAttribute("aria-pressed", String(sprite.id === this.host.selected()));
             button.addEventListener("pointerdown", event => {
                 if (event.button !== 0 || !this.host.ready()) return;
                 event.preventDefault();
@@ -173,7 +215,8 @@
             drag.onStage = point !== null;
             if (point) drag.position = stagePosition({ x: point.x + drag.offset.x, y: point.y + drag.offset.y });
             const { ghost, tray } = this.elements;
-            tray.classList.toggle("is-target", !drag.display && !point && inside(tray, event));
+            tray.classList.toggle("is-target", !drag.display && !drag.adds && !drag.sprite.placed
+                && !point && inside(tray, event));
             // The stage itself draws the subject while the pointer is over it.
             if (ghost.hidden && !point) {
                 ghost.classList.toggle("is-display", Boolean(drag.display));
@@ -193,9 +236,19 @@
             if (!drag || drag.pointer !== event.pointerId) return;
             this.move(event);
             if (drag.display) return this.releaseDisplay(drag);
+            if (drag.adds) {
+                if (!drag.moved || !drag.onStage) return this.cancel();
+                this.settle(drag);
+                return void this.finish(() => this.host.addCopy(drag.sprite.label, drag.position));
+            }
             const { moved, onStage, position, sprite, index } = drag;
             const toTray = !onStage && inside(this.elements.tray, event);
             if (!moved || (!onStage && !toTray) || (toTray && sprite.active === false)) return this.cancel();
+            if (toTray && sprite.placed) {
+                this.cancel();
+                return this.host.notify("더 놓은 캐릭터는 재료 칸에 넣을 수 없어요. 지우려면 고른 뒤 Delete를 눌러요.");
+            }
+
             this.settle(drag);
             // A character that goes to the tray keeps its place on the stage for its clones.
             void this.save(index, toTray ? sprite : { ...sprite, ...position }, onStage);
@@ -293,7 +346,7 @@
         }
     }
 
-    const api = Object.freeze({ StageLayout, displayId, hitSprite, stagePosition });
+    const api = Object.freeze({ StageLayout, displayId, placingId, hitSprite, stagePosition });
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     else window.BlackPyLayout = api;
 })();
